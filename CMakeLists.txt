@@ -23,3 +23,24 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         -Wpedantic
     )
 endif()
+
+include(CTest)
+
+if(BUILD_TESTING)
+    find_package(GTest REQUIRED)
+
+    add_executable(riskbook_tests
+        tests/OrderTests.cpp
+    )
+
+    target_include_directories(riskbook_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+
+    target_link_libraries(riskbook_tests PRIVATE
+        GTest::gtest_main
+    )
+
+    include(GoogleTest)
+    gtest_discover_tests(riskbook_tests)
+endif()

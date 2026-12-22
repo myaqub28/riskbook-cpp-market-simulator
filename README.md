@@ -16,6 +16,7 @@ RiskBook is under active development.
 - Market and limit order representation
 - Integer-based price representation
 - Order ID, quantity, and limit price validation
+- Automated order validation tests using GoogleTest
 
 ### Planned
 
@@ -26,7 +27,7 @@ RiskBook is under active development.
 - Implementation shortfall analysis
 - Mark-to-market profit and loss
 - Value at Risk and Expected Shortfall
-- Automated testing and continuous integration
+- Continuous integration with GitHub Actions
 - Performance benchmarks and statistical analysis
 
 ## Requirements
@@ -34,6 +35,7 @@ RiskBook is under active development.
 - C++20-compatible compiler
 - CMake 3.20 or newer
 - Ninja
+- GoogleTest (libgtest-dev on Ubuntu)
 
 ## Build and Run
 
@@ -42,6 +44,15 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
 ./build/riskbook
 ```
+
+## Running Tests
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+The test suite covers valid market and limit orders, invalid identifiers,
+non-positive quantities, invalid limit prices, and boundary conditions.
 
 ## Design Decisions
 
