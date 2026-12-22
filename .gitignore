@@ -66,3 +66,29 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# CMake build directories
+/build/
+/build-*/
+
+# Local CMake configuration
+CMakeUserPresets.json
+
+# Local editor settings
+/.vscode/
+/.idea/
+
+# Python virtual environments
+/.venv/
+/venv/
+
+# Python cache files
+__pycache__/
+*.py[cod]
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+
+# Operating system files
+.DS_Store
+Thumbs.db
