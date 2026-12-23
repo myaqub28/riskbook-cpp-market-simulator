@@ -16,6 +16,64 @@ void printPrice(riskbook::Price price) {
               << std::setfill(' ');
 }
 
+void printSnapshot(const riskbook::OrderBook& book) {
+    const auto bid = book.bestBid();
+    const auto ask = book.bestAsk();
+    const auto spread = book.spread();
+
+    std::cout << "Order Book Snapshot\n";
+    std::cout << "-------------------\n";
+
+    if (bid) {
+        std::cout << "Best bid: ";
+        printPrice(*bid);
+        std::cout << " (" << book.bidQuantityAt(*bid)
+                  << " shares)\n";
+    } else {
+        std::cout << "Best bid: None\n";
+    }
+
+    if (ask) {
+        std::cout << "Best ask: ";
+        printPrice(*ask);
+        std::cout << " (" << book.askQuantityAt(*ask)
+                  << " shares)\n";
+    } else {
+        std::cout << "Best ask: None\n";
+    }
+
+    if (spread) {
+        std::cout << "Spread: ";
+        printPrice(*spread);
+        std::cout << '\n';
+    } else {
+        std::cout << "Spread: N/A\n";
+    }
+
+    std::cout << "Bid levels: " << book.bidLevelCount() << '\n';
+    std::cout << "Ask levels: " << book.askLevelCount() << "\n\n";
+}
+
+void printExecution(const riskbook::ExecutionResult& result) {
+    std::cout << "Execution Report\n";
+    std::cout << "----------------\n";
+
+    for (const auto& trade : result.trades()) {
+        std::cout << "Maker " << trade.makerOrderId
+                  << " | Taker " << trade.takerOrderId
+                  << " | " << trade.quantity
+                  << " shares @ ";
+
+        printPrice(trade.price);
+        std::cout << '\n';
+    }
+
+    std::cout << "\nTrades: " << result.trades().size() << '\n';
+    std::cout << "Executed: " << result.executedQuantity() << '\n';
+    std::cout << "Resting: " << result.restingQuantity() << '\n';
+    std::cout << "Canceled: " << result.canceledQuantity() << "\n\n";
+}
+
 } // namespace
 
 int main() {
@@ -53,36 +111,23 @@ int main() {
         riskbook::Order{8, riskbook::Side::Sell, 300, 10004}
     );
 
-    const auto bid = book.bestBid();
-    const auto ask = book.bestAsk();
-    const auto spread = book.spread();
-
     std::cout << "RiskBook | Market Simulator\n\n";
-    std::cout << "Order Book Snapshot\n";
-    std::cout << "-------------------\n";
 
-    if (bid) {
-        std::cout << "Best bid: ";
-        printPrice(*bid);
-        std::cout << " (" << book.bidQuantityAt(*bid)
-                  << " shares)\n";
-    }
+    printSnapshot(book);
 
-    if (ask) {
-        std::cout << "Best ask: ";
-        printPrice(*ask);
-        std::cout << " (" << book.askQuantityAt(*ask)
-                  << " shares)\n";
-    }
+    const riskbook::Order incoming{
+        9, riskbook::Side::Buy,
+        400, std::nullopt
+    };
 
-    if (spread) {
-        std::cout << "Spread: ";
-        printPrice(*spread);
-        std::cout << '\n';
-    }
+    std::cout << "Submitting market buy order for "
+              << incoming.quantity << " shares\n\n";
 
-    std::cout << "Bid levels: " << book.bidLevelCount() << '\n';
-    std::cout << "Ask levels: " << book.askLevelCount() << '\n';
+    const auto result = book.submitOrder(incoming);
+
+    printExecution(result);
+
+    printSnapshot(book);
 
     return 0;
 }

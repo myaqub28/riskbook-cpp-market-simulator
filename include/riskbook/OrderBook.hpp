@@ -1,5 +1,6 @@
 #pragma once
 
+#include "riskbook/ExecutionResult.hpp"
 #include "riskbook/PriceLevel.hpp"
 
 #include <cstddef>
@@ -11,6 +12,7 @@ namespace riskbook {
 
 class OrderBook {
 public:
+    [[nodiscard]] ExecutionResult submitOrder(const Order& order);
     void addLimitOrder(const Order& order);
 
     [[nodiscard]] std::optional<Price> bestBid() const;

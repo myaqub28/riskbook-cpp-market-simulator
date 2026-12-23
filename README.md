@@ -30,11 +30,15 @@ RiskBook is under active development.
 - Trade records with maker and taker order identifiers
 - Execution result accounting for filled, resting, and canceled quantities
 - Execution price and quantity validation
+- Price-time-priority matching engine
+- Market and limit order execution
+- Multi-level matching and partial fills
+- Maker-price execution and transaction generation
+- Automatic removal of exhausted price levels
+- Cancellation of unfilled market order quantities
 
 ### Planned
 
-- Price-time-priority matching engine
-- Multi-order trade execution and order cancellation
 - Simulated market event generation
 - TWAP and participation-of-volume execution strategies
 - Implementation shortfall analysis
@@ -42,6 +46,8 @@ RiskBook is under active development.
 - Value at Risk and Expected Shortfall
 - Continuous integration with GitHub Actions
 - Performance benchmarks and statistical analysis
+- Active order indexing and cancellation by order ID
+- Duplicate active order ID prevention
 
 
 ## Requirements
@@ -82,6 +88,28 @@ Best ask: $100.02 (150 shares)
 Spread: $0.02
 Bid levels: 3
 Ask levels: 3
+
+Submitting market buy order for 400 shares
+
+Execution Report
+----------------
+Maker 5 | Taker 9 | 100 shares @ $100.02
+Maker 7 | Taker 9 | 50 shares @ $100.02
+Maker 6 | Taker 9 | 150 shares @ $100.03
+Maker 8 | Taker 9 | 100 shares @ $100.04
+
+Trades: 4
+Executed: 400
+Resting: 0
+Canceled: 0
+
+Order Book Snapshot
+-------------------
+Best bid: $100.00 (150 shares)
+Best ask: $100.04 (200 shares)
+Spread: $0.04
+Bid levels: 3
+Ask levels: 1
 ```
 
 ## Design Decisions
@@ -111,6 +139,14 @@ order side.
 Execution results maintain an ordered collection of trades and track
 cumulative executed quantity. Remaining quantities are derived from the
 original order to preserve accounting consistency and prevent overfills.
+
+The matching engine processes incoming orders against the best available
+opposing price and preserves FIFO priority within each price level.
+Transactions execute at the resting order's price.
+
+Market orders consume available liquidity and cancel any unfilled
+remainder. Limit orders execute within their specified price constraints
+and place eligible remaining quantities into the resting book.
 
 ## Scope
 

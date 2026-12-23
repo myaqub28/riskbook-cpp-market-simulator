@@ -1,8 +1,64 @@
 #include "riskbook/OrderBook.hpp"
 
 #include <stdexcept>
+#include <algorithm>
 
 namespace riskbook {
+ExecutionResult OrderBook::submitOrder(const Order& order) {
+    ExecutionResult result{order};
+        auto match = [&order, &result](auto& levels) {
+        while (!result.fullyFilled() && !levels.empty()) {
+            auto it = levels.begin();
+            const Price price = it->first;
+
+            if (order.limitPrice) {
+                const Price limit = *order.limitPrice;
+
+                if ((order.side == Side::Buy && price > limit) ||
+                    (order.side == Side::Sell && price < limit)) {
+                    break;
+                }
+            }
+
+            PriceLevel& level = it->second;
+            const Order& maker = level.front();
+
+            const Quantity fill = std::min(
+                result.remainingQuantity(),
+                maker.quantity
+            );
+
+            result.recordTrade(Trade{
+                maker.id,
+                order.id,
+                price,
+                fill,
+                order.side
+            });
+
+            level.fillFront(fill);
+
+            if (level.empty()) {
+                levels.erase(it);
+            }
+        }
+    };
+
+    if (order.side == Side::Buy) {
+        match(asks_);
+    } else {
+        match(bids_);
+    }
+
+    if (result.restingQuantity() > 0) {
+        Order remainder = order;
+        remainder.quantity = result.restingQuantity();
+
+        addLimitOrder(remainder);
+    }
+
+    return result;
+}
 void OrderBook::addLimitOrder(const Order& order) {
     if (!order.isValid()) {
         throw std::invalid_argument("Invalid order");
