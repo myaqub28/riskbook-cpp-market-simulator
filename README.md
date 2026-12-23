@@ -27,6 +27,9 @@ RiskBook is under active development.
 - Order book snapshot demonstration
 - Partial and complete fills at individual price levels
 - FIFO priority preservation during partial execution
+- Trade records with maker and taker order identifiers
+- Execution result accounting for filled, resting, and canceled quantities
+- Execution price and quantity validation
 
 ### Planned
 
@@ -101,6 +104,13 @@ constant-time retrieval of the best available prices.
 Price-level insertion and lookup have logarithmic complexity in the
 number of active price levels. Orders sharing a price level retain
 their arrival order through a FIFO queue.
+Individual executions are represented as trade records containing the
+maker and taker order identifiers, execution price, quantity, and incoming
+order side.
+
+Execution results maintain an ordered collection of trades and track
+cumulative executed quantity. Remaining quantities are derived from the
+original order to preserve accounting consistency and prevent overfills.
 
 ## Scope
 

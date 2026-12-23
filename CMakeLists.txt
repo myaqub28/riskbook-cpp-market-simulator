@@ -48,6 +48,7 @@ if(BUILD_TESTING)
         tests/OrderTests.cpp
         tests/PriceLevelTests.cpp
         tests/OrderBookTests.cpp
+        tests/ExecutionResultTests.cpp
     )
 
     target_link_libraries(riskbook_tests PRIVATE
