@@ -12,6 +12,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_library(riskbook_core STATIC
     src/PriceLevel.cpp
+    src/OrderBook.cpp
 )
 
 target_include_directories(riskbook_core PUBLIC
@@ -46,6 +47,7 @@ if(BUILD_TESTING)
     add_executable(riskbook_tests
         tests/OrderTests.cpp
         tests/PriceLevelTests.cpp
+        tests/OrderBookTests.cpp
     )
 
     target_link_libraries(riskbook_tests PRIVATE

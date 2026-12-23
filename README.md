@@ -20,10 +20,15 @@ RiskBook is under active development.
 - FIFO price levels for resting limit orders
 - Constant-time aggregate quantity tracking
 - Price-level validation and integer overflow protection
+- Sorted bid and ask price levels using STL maps
+- Resting limit order insertion
+- Best bid, best ask, and bid-ask spread calculation
+- Aggregate market depth queries at individual price levels
+- Order book snapshot demonstration
 
 ### Planned
 
-- Price-time-priority limit order book
+- Price-time-priority matching engine
 - Order matching, cancellation, and partial fills
 - Simulated market event generation
 - TWAP and participation-of-volume execution strategies
@@ -54,9 +59,24 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-The test suite covers order validation, FIFO priority, aggregate quantity
-accounting, invalid price levels, exception handling, and integer overflow
-protection.
+The automated test suite covers order validation, FIFO priority,
+aggregate quantity accounting, price-level validation, price sorting,
+spread calculation, market depth, crossing order rejection, exception
+handling, and integer overflow protection.
+
+## Example Output
+
+```text
+RiskBook | Market Simulator
+
+Order Book Snapshot
+-------------------
+Best bid: $100.00 (150 shares)
+Best ask: $100.02 (150 shares)
+Spread: $0.02
+Bid levels: 3
+Ask levels: 3
+```
 
 ## Design Decisions
 
@@ -70,6 +90,14 @@ Each price level maintains a doubly linked list of resting orders in
 arrival order. This preserves FIFO priority and supports constant-time
 insertion at the back and removal from the front. Aggregate quantity is
 maintained incrementally to allow constant-time volume queries.
+
+Bid and ask price levels are stored in separate ordered maps. Bids are
+sorted in descending order and asks in ascending order, enabling
+constant-time retrieval of the best available prices.
+
+Price-level insertion and lookup have logarithmic complexity in the
+number of active price levels. Orders sharing a price level retain
+their arrival order through a FIFO queue.
 
 ## Scope
 
