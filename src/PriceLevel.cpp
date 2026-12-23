@@ -75,4 +75,23 @@ void PriceLevel::removeFront() {
     orders_.pop_front();
 }
 
+void PriceLevel::fillFront(Quantity quantity) {
+    if (empty()) {
+        throw std::out_of_range("Cannot fill an empty price level");
+    }
+
+    Order& order = orders_.front();
+
+    if (quantity <= 0 || quantity > order.quantity) {
+        throw std::invalid_argument("Invalid fill quantity");
+    }
+
+    if (quantity == order.quantity) {
+        removeFront();
+        return;
+    }
+
+    order.quantity -= quantity;
+    totalQuantity_ -= quantity;
+}
 } // namespace riskbook

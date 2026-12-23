@@ -25,11 +25,13 @@ RiskBook is under active development.
 - Best bid, best ask, and bid-ask spread calculation
 - Aggregate market depth queries at individual price levels
 - Order book snapshot demonstration
+- Partial and complete fills at individual price levels
+- FIFO priority preservation during partial execution
 
 ### Planned
 
 - Price-time-priority matching engine
-- Order matching, cancellation, and partial fills
+- Multi-order trade execution and order cancellation
 - Simulated market event generation
 - TWAP and participation-of-volume execution strategies
 - Implementation shortfall analysis
@@ -37,6 +39,7 @@ RiskBook is under active development.
 - Value at Risk and Expected Shortfall
 - Continuous integration with GitHub Actions
 - Performance benchmarks and statistical analysis
+
 
 ## Requirements
 
@@ -60,9 +63,9 @@ ctest --test-dir build --output-on-failure
 ```
 
 The automated test suite covers order validation, FIFO priority,
-aggregate quantity accounting, price-level validation, price sorting,
-spread calculation, market depth, crossing order rejection, exception
-handling, and integer overflow protection.
+aggregate quantity accounting, partial and complete fills, price-level
+validation, price sorting, spread calculation, market depth, crossing
+order rejection, exception handling, and integer overflow protection.
 
 ## Example Output
 

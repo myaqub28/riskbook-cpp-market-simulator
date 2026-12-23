@@ -21,6 +21,7 @@ public:
 
     void addOrder(const Order& order);
     void removeFront();
+    void fillFront(Quantity quantity);
 
 private:
     Price price_;
