@@ -101,13 +101,6 @@ TEST(ExecutionResultTest, RejectsInvalidIncomingOrder) {
     );
 }
 
-explicit ExecutionResult(const Order& order)
-    : order_(order) {
-    if (!order_.isValid()) {
-        throw std::invalid_argument("Invalid incoming order");
-    }
-}
-
 TEST(ExecutionResultTest, RejectsZeroMakerId) {
     const Order order{9, Side::Buy, 100, std::nullopt};
     ExecutionResult result{order};

@@ -45,7 +45,7 @@ public:
         return order_.limitPrice ? 0 : remainingQuantity();
     }
 
-    void recordTrade(const Trade& trade) {
+        void recordTrade(Trade trade) {
         if (trade.makerOrderId == 0 ||
             trade.makerOrderId == trade.takerOrderId ||
             trade.takerOrderId != order_.id ||
