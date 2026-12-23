@@ -10,13 +10,27 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_executable(riskbook app/main.cpp)
+add_library(riskbook_core STATIC
+    src/PriceLevel.cpp
+)
 
-target_include_directories(riskbook PRIVATE
+target_include_directories(riskbook_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
+add_executable(riskbook app/main.cpp)
+
+target_link_libraries(riskbook PRIVATE
+    riskbook_core
+)
+
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(riskbook_core PRIVATE
+        -Wall
+        -Wextra
+        -Wpedantic
+    )
+
     target_compile_options(riskbook PRIVATE
         -Wall
         -Wextra
@@ -31,13 +45,11 @@ if(BUILD_TESTING)
 
     add_executable(riskbook_tests
         tests/OrderTests.cpp
-    )
-
-    target_include_directories(riskbook_tests PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        tests/PriceLevelTests.cpp
     )
 
     target_link_libraries(riskbook_tests PRIVATE
+        riskbook_core
         GTest::gtest_main
     )
 

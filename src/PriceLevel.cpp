@@ -1,0 +1,78 @@
+#include "riskbook/PriceLevel.hpp"
+
+#include <limits>
+#include <stdexcept>
+
+namespace riskbook {
+
+PriceLevel::PriceLevel(Price price, Side side)
+    : price_(price), side_(side) {
+    if (price <= 0) {
+        throw std::invalid_argument("Price level must have a positive price");
+    }
+}
+
+Price PriceLevel::price() const {
+    return price_;
+}
+
+Side PriceLevel::side() const {
+    return side_;
+}
+
+Quantity PriceLevel::totalQuantity() const {
+    return totalQuantity_;
+}
+
+std::size_t PriceLevel::orderCount() const {
+    return orders_.size();
+}
+
+bool PriceLevel::empty() const {
+    return orders_.empty();
+}
+
+const Order& PriceLevel::front() const {
+    if (empty()) {
+        throw std::out_of_range("Cannot access an empty price level");
+    }
+
+    return orders_.front();
+}
+
+void PriceLevel::addOrder(const Order& order) {
+    if (!order.isValid()) {
+        throw std::invalid_argument("Invalid order");
+    }
+
+    if (!order.limitPrice) {
+        throw std::invalid_argument("Market orders cannot rest at a price level");
+    }
+
+    if (*order.limitPrice != price_) {
+        throw std::invalid_argument("Order price does not match price level");
+    }
+
+    if (order.side != side_) {
+        throw std::invalid_argument("Order side does not match price level");
+    }
+
+    if (order.quantity >
+        std::numeric_limits<Quantity>::max() - totalQuantity_) {
+        throw std::overflow_error("Price level quantity overflow");
+    }
+
+    orders_.push_back(order);
+    totalQuantity_ += order.quantity;
+}
+
+void PriceLevel::removeFront() {
+    if (empty()) {
+        throw std::out_of_range("Cannot remove from an empty price level");
+    }
+
+    totalQuantity_ -= orders_.front().quantity;
+    orders_.pop_front();
+}
+
+} // namespace riskbook

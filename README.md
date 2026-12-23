@@ -16,7 +16,10 @@ RiskBook is under active development.
 - Market and limit order representation
 - Integer-based price representation
 - Order ID, quantity, and limit price validation
-- Automated order validation tests using GoogleTest
+- Automated unit testing with GoogleTest and CTest
+- FIFO price levels for resting limit orders
+- Constant-time aggregate quantity tracking
+- Price-level validation and integer overflow protection
 
 ### Planned
 
@@ -51,8 +54,9 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-The test suite covers valid market and limit orders, invalid identifiers,
-non-positive quantities, invalid limit prices, and boundary conditions.
+The test suite covers order validation, FIFO priority, aggregate quantity
+accounting, invalid price levels, exception handling, and integer overflow
+protection.
 
 ## Design Decisions
 
@@ -61,6 +65,11 @@ tick size to avoid floating-point precision errors during price comparisons.
 
 Orders use an optional limit price to distinguish market orders from
 limit orders. An absent limit price represents a market order.
+
+Each price level maintains a doubly linked list of resting orders in
+arrival order. This preserves FIFO priority and supports constant-time
+insertion at the back and removal from the front. Aggregate quantity is
+maintained incrementally to allow constant-time volume queries.
 
 ## Scope
 
