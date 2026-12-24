@@ -1,5 +1,7 @@
 # RiskBook
 
+[![RiskBook CI](https://github.com/myaqub28/riskbook-cpp-market-simulator/actions/workflows/ci.yml/badge.svg)](https://github.com/myaqub28/riskbook-cpp-market-simulator/actions/workflows/ci.yml)
+
 RiskBook is a C++20 market microstructure simulator designed to explore
 order matching, algorithmic execution, transaction costs, and portfolio risk.
 
@@ -41,6 +43,7 @@ RiskBook is under active development.
 - Order cancellation by ID
 - Cancellation of partially filled orders
 - Automatic cleanup of completed and canceled orders
+- Automated continuous integration with GitHub Actions
 
 ### Planned
 
@@ -49,7 +52,6 @@ RiskBook is under active development.
 - Implementation shortfall analysis
 - Mark-to-market profit and loss
 - Value at Risk and Expected Shortfall
-- Continuous integration with GitHub Actions
 - Performance benchmarks and statistical analysis
 
 ## Requirements
