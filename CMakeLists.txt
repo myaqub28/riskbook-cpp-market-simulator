@@ -10,6 +10,21 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+function(riskbook_enable_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE
+            /W4
+            /permissive-
+        )
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(${target} PRIVATE
+            -Wall
+            -Wextra
+            -Wpedantic
+        )
+    endif()
+endfunction()
+
 add_library(riskbook_core STATIC
     src/PriceLevel.cpp
     src/OrderBook.cpp
@@ -26,89 +41,44 @@ target_include_directories(riskbook_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
-add_executable(riskbook_compare
+target_compile_features(riskbook_core PUBLIC cxx_std_20)
+
+riskbook_enable_warnings(riskbook_core)
+
+function(riskbook_add_application target source)
+    add_executable(${target} ${source})
+
+    target_link_libraries(${target} PRIVATE
+        riskbook_core
+    )
+
+    riskbook_enable_warnings(${target})
+endfunction()
+
+riskbook_add_application(
+    riskbook
+    app/main.cpp
+)
+
+riskbook_add_application(
+    riskbook_compare
     app/compare_execution.cpp
 )
 
-add_executable(riskbook_experiments
+riskbook_add_application(
+    riskbook_experiments
     app/run_experiments.cpp
 )
 
-target_link_libraries(riskbook_experiments PRIVATE
-    riskbook_core
-)
-
-add_executable(riskbook_order_size_sensitivity
+riskbook_add_application(
+    riskbook_order_size_sensitivity
     app/order_size_sensitivity.cpp
 )
 
-target_link_libraries(riskbook_order_size_sensitivity PRIVATE
-    riskbook_core
-)
-
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(riskbook_order_size_sensitivity PRIVATE
-        -Wall
-        -Wextra
-        -Wpedantic
-    )
-endif()
-
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(riskbook_experiments PRIVATE
-        -Wall
-        -Wextra
-        -Wpedantic
-    )
-endif()
-
-target_link_libraries(riskbook_compare PRIVATE
-    riskbook_core
-)
-
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(riskbook_compare PRIVATE
-        -Wall
-        -Wextra
-        -Wpedantic
-    )
-endif()
-
-add_executable(riskbook app/main.cpp)
-
-target_link_libraries(riskbook PRIVATE
-    riskbook_core
-)
-
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(riskbook_core PRIVATE
-        -Wall
-        -Wextra
-        -Wpedantic
-    )
-
-    target_compile_options(riskbook PRIVATE
-        -Wall
-        -Wextra
-        -Wpedantic
-    )
-endif()
-
-add_executable(riskbook_market_activity
+riskbook_add_application(
+    riskbook_market_activity
     app/market_activity_sensitivity.cpp
 )
-
-target_link_libraries(riskbook_market_activity PRIVATE
-    riskbook_core
-)
-
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(riskbook_market_activity PRIVATE
-        -Wall
-        -Wextra
-        -Wpedantic
-    )
-endif()
 
 include(CTest)
 
@@ -136,6 +106,9 @@ if(BUILD_TESTING)
         GTest::gtest_main
     )
 
+    riskbook_enable_warnings(riskbook_tests)
+
     include(GoogleTest)
+
     gtest_discover_tests(riskbook_tests)
 endif()
