@@ -25,6 +25,22 @@ target_include_directories(riskbook_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
+add_executable(riskbook_compare
+    app/compare_execution.cpp
+)
+
+target_link_libraries(riskbook_compare PRIVATE
+    riskbook_core
+)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(riskbook_compare PRIVATE
+        -Wall
+        -Wextra
+        -Wpedantic
+    )
+endif()
+
 add_executable(riskbook app/main.cpp)
 
 target_link_libraries(riskbook PRIVATE
