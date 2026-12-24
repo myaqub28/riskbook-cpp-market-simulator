@@ -38,6 +38,22 @@ target_link_libraries(riskbook_experiments PRIVATE
     riskbook_core
 )
 
+add_executable(riskbook_order_size_sensitivity
+    app/order_size_sensitivity.cpp
+)
+
+target_link_libraries(riskbook_order_size_sensitivity PRIVATE
+    riskbook_core
+)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(riskbook_order_size_sensitivity PRIVATE
+        -Wall
+        -Wextra
+        -Wpedantic
+    )
+endif()
+
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(riskbook_experiments PRIVATE
         -Wall
