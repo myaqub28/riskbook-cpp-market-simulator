@@ -13,6 +13,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(riskbook_core STATIC
     src/PriceLevel.cpp
     src/OrderBook.cpp
+    src/EventGenerator.cpp
+    src/ActiveOrderPool.cpp
+    src/MarketSimulator.cpp
 )
 
 target_include_directories(riskbook_core PUBLIC
@@ -49,6 +52,10 @@ if(BUILD_TESTING)
         tests/PriceLevelTests.cpp
         tests/OrderBookTests.cpp
         tests/ExecutionResultTests.cpp
+        tests/SimulationConfigTests.cpp
+        tests/EventGeneratorTests.cpp
+        tests/ActiveOrderPoolTests.cpp
+        tests/MarketSimulatorTests.cpp
     )
 
     target_link_libraries(riskbook_tests PRIVATE
