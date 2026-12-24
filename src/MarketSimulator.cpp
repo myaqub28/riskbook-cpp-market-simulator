@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace riskbook {
 MarketSimulator::MarketSimulator(const SimulationConfig& config)
@@ -27,6 +28,12 @@ void addVolume(Quantity& total, Quantity amount) {
 
 MarketEvent MarketSimulator::peekNextEvent() {
     if (!pendingEvent_.has_value()) {
+        if (generator_.eventCount() >= firstStrategyOrderId_ - 1) {
+            throw std::overflow_error(
+                "Background order ID range exhausted"
+            );
+        }
+
         pendingEvent_ = generator_.next();
     }
 
@@ -99,6 +106,20 @@ void MarketSimulator::processOrder(const MarketEvent& event) {
 
     stats_.trades += result.trades().size();
 
+    synchronizeFilledOrders(result);
+
+    if (result.restingQuantity() > 0) {
+        if (!activeOrders_.add(order.id)) {
+            throw std::logic_error(
+                "Failed to register resting order"
+            );
+        }
+    }
+}
+
+void MarketSimulator::synchronizeFilledOrders(
+    const ExecutionResult& result
+) {
     for (const auto& trade : result.trades()) {
         if (!orderBook_.hasOrder(trade.makerOrderId)) {
             if (!activeOrders_.remove(trade.makerOrderId)) {
@@ -106,14 +127,6 @@ void MarketSimulator::processOrder(const MarketEvent& event) {
                     "Filled maker missing from active order pool"
                 );
             }
-        }
-    }
-
-    if (result.restingQuantity() > 0) {
-        if (!activeOrders_.add(order.id)) {
-            throw std::logic_error(
-                "Failed to register resting order"
-            );
         }
     }
 }
@@ -163,6 +176,53 @@ void MarketSimulator::advanceTo(double targetTime) {
     }
 
     currentTime_ = targetTime;
+}
+
+StrategyExecution MarketSimulator::submitStrategyOrder(
+    const ScheduledOrder& child
+) {
+    if (!child.isValid()) {
+        throw std::invalid_argument(
+            "Invalid scheduled strategy order"
+        );
+    }
+
+    if (nextStrategyOrderId_ == 0) {
+        throw std::overflow_error(
+            "Strategy order ID range exhausted"
+        );
+    }
+
+    const Order order{
+        nextStrategyOrderId_,
+        child.side,
+        child.quantity,
+        std::nullopt
+    };
+
+    const OrderId assignedId = nextStrategyOrderId_;
+
+    if (assignedId == std::numeric_limits<OrderId>::max()) {
+        nextStrategyOrderId_ = 0;
+    } else {
+        ++nextStrategyOrderId_;
+    }
+
+    auto result = orderBook_.submitOrder(order);
+
+    synchronizeFilledOrders(result);
+
+    if (activeOrders_.size() != orderBook_.activeOrderCount()) {
+        throw std::logic_error(
+            "Active order count mismatch after strategy execution"
+        );
+    }
+
+    return StrategyExecution{
+        child,
+        currentTime_,
+        std::move(result)
+    };
 }
 
 const OrderBook& MarketSimulator::orderBook() const {

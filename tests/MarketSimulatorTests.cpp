@@ -554,5 +554,307 @@ TEST(MarketSimulatorTest, IncrementalAdvancementMatchesSingleAdvance) {
     );
 }
 
+TEST(MarketSimulatorTest, RejectsInvalidStrategyParentId) {
+    const SimulationConfig config;
+    MarketSimulator simulator{config};
+
+    const ScheduledOrder child{
+        0, 0, Side::Buy, 100, 0.0
+    };
+
+    EXPECT_THROW(
+        static_cast<void>(simulator.submitStrategyOrder(child)),
+        std::invalid_argument
+    );
+}
+
+TEST(MarketSimulatorTest, RejectsInvalidStrategyQuantity) {
+    const SimulationConfig config;
+    MarketSimulator simulator{config};
+
+    const ScheduledOrder child{
+        1, 0, Side::Buy, 0, 0.0
+    };
+
+    EXPECT_THROW(
+        static_cast<void>(simulator.submitStrategyOrder(child)),
+        std::invalid_argument
+    );
+}
+
+TEST(MarketSimulatorTest, RejectsInvalidStrategyTime) {
+    const SimulationConfig config;
+    MarketSimulator simulator{config};
+
+    const ScheduledOrder child{
+        1, 0, Side::Buy, 100, -1.0
+    };
+
+    EXPECT_THROW(
+        static_cast<void>(simulator.submitStrategyOrder(child)),
+        std::invalid_argument
+    );
+}
+
+TEST(MarketSimulatorTest, EmptyMarketProducesZeroFill) {
+    const SimulationConfig config;
+    MarketSimulator simulator{config};
+
+    const ScheduledOrder child{
+        1, 0, Side::Buy, 100, 0.0
+    };
+
+    const auto execution =
+        simulator.submitStrategyOrder(child);
+
+    EXPECT_EQ(execution.requestedQuantity(), 100);
+    EXPECT_EQ(execution.executedQuantity(), 0);
+    EXPECT_EQ(execution.unfilledQuantity(), 100);
+
+    EXPECT_DOUBLE_EQ(execution.fillRate(), 0.0);
+
+    EXPECT_FALSE(execution.fullyFilled());
+    EXPECT_TRUE(execution.result.trades().empty());
+}
+
+TEST(MarketSimulatorTest, StrategyBuyConsumesSellLiquidity) {
+    SimulationConfig config;
+
+    config.buyProbability = 0.0;
+    config.marketOrderProbability = 0.0;
+    config.cancellationProbability = 0.0;
+    config.minQuantity = 100;
+    config.maxQuantity = 100;
+    config.maxPriceOffset = 0;
+
+    MarketSimulator simulator{config};
+
+    simulator.run(1);
+
+    const ScheduledOrder child{
+        1, 0, Side::Buy, 100, 0.0
+    };
+
+    const auto execution =
+        simulator.submitStrategyOrder(child);
+
+    EXPECT_TRUE(execution.fullyFilled());
+    EXPECT_EQ(execution.executedQuantity(), 100);
+    EXPECT_DOUBLE_EQ(execution.fillRate(), 1.0);
+
+    ASSERT_EQ(execution.result.trades().size(), 1u);
+
+    EXPECT_EQ(execution.result.trades()[0].price, 10000);
+
+    EXPECT_TRUE(simulator.orderBook().empty());
+    EXPECT_EQ(simulator.activeOrderCount(), 0u);
+}
+
+TEST(MarketSimulatorTest, StrategySellConsumesBuyLiquidity) {
+    SimulationConfig config;
+
+    config.buyProbability = 1.0;
+    config.marketOrderProbability = 0.0;
+    config.cancellationProbability = 0.0;
+    config.minQuantity = 100;
+    config.maxQuantity = 100;
+    config.maxPriceOffset = 0;
+
+    MarketSimulator simulator{config};
+
+    simulator.run(1);
+
+    const ScheduledOrder child{
+        1, 0, Side::Sell, 100, 0.0
+    };
+
+    const auto execution =
+        simulator.submitStrategyOrder(child);
+
+    EXPECT_EQ(execution.executedQuantity(), 100);
+    EXPECT_TRUE(execution.fullyFilled());
+
+    EXPECT_TRUE(simulator.orderBook().empty());
+    EXPECT_EQ(simulator.activeOrderCount(), 0u);
+}
+
+TEST(MarketSimulatorTest, StrategyPartialFillPreservesMaker) {
+    SimulationConfig config;
+
+    config.buyProbability = 0.0;
+    config.marketOrderProbability = 0.0;
+    config.cancellationProbability = 0.0;
+    config.minQuantity = 100;
+    config.maxQuantity = 100;
+    config.maxPriceOffset = 0;
+
+    MarketSimulator simulator{config};
+
+    simulator.run(1);
+
+    const ScheduledOrder child{
+        1, 0, Side::Buy, 40, 0.0
+    };
+
+    const auto execution =
+        simulator.submitStrategyOrder(child);
+
+    EXPECT_EQ(execution.executedQuantity(), 40);
+
+    EXPECT_EQ(
+        simulator.orderBook().askQuantityAt(10000),
+        60
+    );
+
+    EXPECT_EQ(simulator.activeOrderCount(), 1u);
+    EXPECT_TRUE(simulator.orderBook().hasOrder(1));
+}
+
+TEST(MarketSimulatorTest, StrategyRecordsUnfilledQuantity) {
+    SimulationConfig config;
+
+    config.buyProbability = 0.0;
+    config.marketOrderProbability = 0.0;
+    config.cancellationProbability = 0.0;
+    config.minQuantity = 100;
+    config.maxQuantity = 100;
+    config.maxPriceOffset = 0;
+
+    MarketSimulator simulator{config};
+
+    simulator.run(1);
+
+    const ScheduledOrder child{
+        1, 0, Side::Buy, 250, 0.0
+    };
+
+    const auto execution =
+        simulator.submitStrategyOrder(child);
+
+    EXPECT_EQ(execution.requestedQuantity(), 250);
+    EXPECT_EQ(execution.executedQuantity(), 100);
+    EXPECT_EQ(execution.unfilledQuantity(), 150);
+
+    EXPECT_DOUBLE_EQ(execution.fillRate(), 0.4);
+
+    EXPECT_FALSE(execution.fullyFilled());
+}
+
+TEST(MarketSimulatorTest, StrategyExecutionPreservesFifo) {
+    SimulationConfig config;
+
+    config.buyProbability = 0.0;
+    config.marketOrderProbability = 0.0;
+    config.cancellationProbability = 0.0;
+    config.minQuantity = 100;
+    config.maxQuantity = 100;
+    config.maxPriceOffset = 0;
+
+    MarketSimulator simulator{config};
+
+    simulator.run(3);
+
+    const ScheduledOrder child{
+        1, 0, Side::Buy, 250, 0.0
+    };
+
+    const auto execution =
+        simulator.submitStrategyOrder(child);
+
+    ASSERT_EQ(execution.result.trades().size(), 3u);
+
+    EXPECT_EQ(execution.result.trades()[0].makerOrderId, 1u);
+    EXPECT_EQ(execution.result.trades()[1].makerOrderId, 2u);
+    EXPECT_EQ(execution.result.trades()[2].makerOrderId, 3u);
+
+    EXPECT_EQ(execution.executedQuantity(), 250);
+
+    EXPECT_EQ(simulator.activeOrderCount(), 1u);
+
+    EXPECT_EQ(
+        simulator.orderBook().askQuantityAt(10000),
+        50
+    );
+}
+
+TEST(MarketSimulatorTest, StrategyOrdersReceiveUniqueIds) {
+    const SimulationConfig config;
+    MarketSimulator simulator{config};
+
+    const ScheduledOrder firstChild{
+        1, 0, Side::Buy, 100, 0.0
+    };
+
+    const ScheduledOrder secondChild{
+        1, 1, Side::Buy, 100, 1.0
+    };
+
+    const auto first =
+        simulator.submitStrategyOrder(firstChild);
+
+    const auto second =
+        simulator.submitStrategyOrder(secondChild);
+
+    EXPECT_NE(
+        first.result.order().id,
+        second.result.order().id
+    );
+
+    EXPECT_GE(
+        first.result.order().id,
+        OrderId{1} << 63
+    );
+}
+
+TEST(MarketSimulatorTest, StrategySubmissionPreservesBackgroundStateCounters) {
+    SimulationConfig config;
+
+    config.buyProbability = 0.0;
+    config.marketOrderProbability = 0.0;
+    config.cancellationProbability = 0.0;
+    config.minQuantity = 100;
+    config.maxQuantity = 100;
+    config.maxPriceOffset = 0;
+
+    MarketSimulator simulator{config};
+
+    simulator.run(5);
+
+    const auto statsBefore = simulator.stats();
+    const auto countBefore = simulator.eventCount();
+    const auto pending = simulator.peekNextEvent();
+
+    const ScheduledOrder child{
+        1, 0, Side::Buy, 200, 0.0
+    };
+
+    const auto execution =
+        simulator.submitStrategyOrder(child);
+
+    EXPECT_EQ(execution.executedQuantity(), 200);
+
+    EXPECT_EQ(simulator.stats(), statsBefore);
+    EXPECT_EQ(simulator.eventCount(), countBefore);
+    EXPECT_EQ(simulator.peekNextEvent(), pending);
+}
+
+TEST(MarketSimulatorTest, StrategyRecordsActualSubmissionTime) {
+    const SimulationConfig config;
+    MarketSimulator simulator{config};
+
+    simulator.advanceTo(10.0);
+
+    const ScheduledOrder child{
+        1, 0, Side::Buy, 100, 0.0
+    };
+
+    const auto execution =
+        simulator.submitStrategyOrder(child);
+
+    EXPECT_DOUBLE_EQ(execution.submissionTime, 10.0);
+
+    EXPECT_EQ(execution.scheduledOrder, child);
+}
+
 } // namespace
 } // namespace riskbook
