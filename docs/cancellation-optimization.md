@@ -1,7 +1,7 @@
 # Optimizing Order Cancellation in a C++20 Limit Order Book
 
-**Project:** RiskBook  
-**Author:** Muhammad Ikhlas Yaqub  
+**Project:** RiskBook
+**Author:** Muhammad Ikhlas Yaqub
 **Date:** December 2026
 
 ## Abstract

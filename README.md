@@ -1,14 +1,70 @@
 # RiskBook
 
 [![RiskBook CI](https://github.com/myaqub28/riskbook-cpp-market-simulator/actions/workflows/ci.yml/badge.svg)](https://github.com/myaqub28/riskbook-cpp-market-simulator/actions/workflows/ci.yml)
+![C++](https://img.shields.io/badge/C%2B%2B-20-00599C)
+![Build](https://img.shields.io/badge/Build-CMake-064F8C)
+![Testing](https://img.shields.io/badge/Testing-GoogleTest-4285F4)
 
-RiskBook is a C++20 market microstructure simulator for studying order
-matching, liquidity, algorithmic execution, transaction costs, and
-portfolio risk.
+RiskBook is a C++20 market microstructure simulator for investigating
+order matching, liquidity, algorithmic execution, transaction costs,
+and portfolio risk.
 
-The simulator models a single-asset continuous limit order book with
-price-time priority, stochastic order arrivals, partial fills, and
-order cancellations.
+The engine models a single-asset continuous limit order book with
+price-time priority, stochastic order arrivals, partial executions,
+and order cancellations.
+
+## Engineering Highlights
+
+- **59.78× speedup** on a one-million-event simulation through
+  iterator-based order cancellation.
+- **98.33% reduction in median runtime**, from 34.84 seconds to
+  0.58 seconds on the measured workload.
+- **1.72 million events per second** in the optimized million-event
+  experiment using a single-threaded Release build.
+- **19.1 million measured market events** across 60 benchmark runs.
+- **186 automated tests** passing under Debug, Release, and
+  sanitizer-enabled configurations.
+
+## Performance Investigation
+
+Initial GNU gprof measurements attributed 98.82% of sampled CPU time
+to linear cancellation searches within price-level queues.
+
+The active order index was extended to store stable linked-list
+iterators, allowing direct removal of resting orders while preserving
+FIFO matching priority.
+
+![RiskBook performance benchmark overview](docs/figures/performance_overview.png)
+
+### Measured Results
+
+Each workload was executed five times per implementation using
+random seed 42. Reported runtimes are medians.
+
+| Market events | Baseline | Optimized | Speedup |
+|---:|---:|---:|---:|
+| 10,000 | 0.004548 s | 0.002274 s | 2.00× |
+| 50,000 | 0.035545 s | 0.011094 s | 3.20× |
+| 100,000 | 0.105190 s | 0.032468 s | 3.24× |
+| 250,000 | 2.033772 s | 0.104888 s | 19.39× |
+| 500,000 | 5.125817 s | 0.425856 s | 12.04× |
+| 1,000,000 | 34.839042 s | 0.582801 s | 59.78× |
+
+Measurements were collected on an Intel Core i5-12450H using GCC
+15.2.0 under Ubuntu 26.04.1 LTS through WSL2.
+
+Recorded financial metrics matched across all 30 paired benchmark
+measurements. Performance depends on hardware, compiler settings,
+workload characteristics, and resting order populations.
+
+### Research and Supporting Data
+
+- [Technical optimization report](docs/cancellation-optimization.md)
+- [Benchmark comparison](benchmarks/results/performance_comparison.csv)
+- [Baseline measurements](benchmarks/results/baseline_raw.csv)
+- [Optimized measurements](benchmarks/results/optimized_raw.csv)
+- [Benchmark runner](benchmarks/run_benchmarks.py)
+- [Visualization generator](benchmarks/plot_benchmarks.py)
 
 ## Features
 
@@ -19,20 +75,22 @@ order cancellations.
 - Market and limit order processing
 - Partial fills and multi-level matching
 - Maker-price execution
+- Hash-based active order indexing
+- Direct iterator-based order cancellation
 - Duplicate active order ID prevention
-- Order cancellation by ID
 - Best bid, best ask, spread, and market depth queries
 - Execution reports and individual trade records
 
 ### Market Simulation
 
-- Reproducible pseudorandom market event generation
+- Reproducible stochastic market event generation
 - Exponentially distributed interarrival times
-- Configurable order sizes and event probabilities
+- Configurable order quantities and event probabilities
 - Randomized limit order price placement
 - Uniform random selection of active cancellation targets
 - Configurable simulation length and random seed
-- Independent random engines for event generation and cancellation selection
+- Separate pseudorandom generator states for event generation
+  and cancellation selection
 
 ### Statistics and Validation
 
@@ -41,24 +99,29 @@ order cancellations.
 - Unfilled market order volume
 - Runtime accounting consistency checks
 - Processing throughput measurement
-- 176 automated GoogleTest tests
+- Automated unit and integration testing with GoogleTest
+- AddressSanitizer and UndefinedBehaviorSanitizer verification
 - GitHub Actions continuous integration
+- Automated Python benchmark analysis and visualization
 
-## Requirements
+## Getting Started
+
+### Requirements
 
 - C++20-compatible compiler
 - CMake 3.20 or newer
 - Ninja
 - GoogleTest
+- Python 3.9 or newer for benchmark scripts
 
-On Ubuntu, install the required build dependencies with:
+Install the C++ build dependencies on Ubuntu:
 
 ```bash
 sudo apt update
 sudo apt install build-essential cmake ninja-build libgtest-dev
 ```
 
-## Build
+### Build
 
 Clone the repository:
 
@@ -74,7 +137,7 @@ cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build-release
 ```
 
-## Run
+### Run
 
 Run the default simulation:
 
@@ -82,24 +145,46 @@ Run the default simulation:
 ./build-release/riskbook
 ```
 
-Specify the number of events and random seed:
+Specify an event count and random seed:
 
 ```bash
 ./build-release/riskbook 100000 42
 ```
 
-Run a one-million-event experiment:
+Run a one-million-event simulation:
 
 ```bash
 ./build-release/riskbook 1000000 42
 ```
 
-### Command-Line Arguments
-
 | Argument | Default | Description |
 |---|---:|---|
 | Events | 100000 | Number of simulated market events |
 | Seed | 42 | Pseudorandom generator seed |
+
+## Example Simulation
+
+The following results were obtained using one million events and
+random seed 42.
+
+| Metric | Result |
+|---|---:|
+| Processed events | 1,000,000 |
+| Simulated duration | 10,002.789317 seconds |
+| Limit orders | 600,078 |
+| Market orders | 249,891 |
+| Cancellation attempts | 150,031 |
+| Successful cancellations | 150,031 |
+| Executed trades | 511,283 |
+| Submitted volume | 42,923,172 shares |
+| Traded volume | 13,037,614 shares |
+| Unfilled market volume | 112 shares |
+| Remaining active orders | 183,331 |
+| Final best bid | $99.99 |
+| Final best ask | $100.00 |
+| Final spread | $0.01 |
+
+All implemented runtime accounting checks passed.
 
 ## Simulation Model
 
@@ -126,69 +211,6 @@ uniform distributions. Limit buy prices are placed at or below the
 reference price, while limit sell prices are placed at or above it.
 
 Cancellation events select uniformly among eligible active orders.
-An attempted cancellation on an empty book leaves the book unchanged.
-
-## Example Experiment
-
-The following results were obtained from a one-million-event
-simulation using the default configuration and random seed 42.
-
-```bash
-./build-release/riskbook 1000000 42
-```
-
-| Metric | Result |
-|---|---:|
-| Processed events | 1,000,000 |
-| Simulated duration | 10,002.789317 seconds |
-| Limit orders | 600,078 |
-| Market orders | 249,891 |
-| Cancellation attempts | 150,031 |
-| Successful cancellations | 150,031 |
-| Executed trades | 511,283 |
-| Submitted volume | 42,923,172 shares |
-| Traded volume | 13,037,614 shares |
-| Unfilled market volume | 112 shares |
-| Remaining active orders | 183,331 |
-| Final best bid | $99.99 |
-| Final best ask | $100.00 |
-| Final spread | $0.01 |
-
-All implemented runtime accounting checks passed.
-
-## Preliminary Performance Results
-
-The following measurements were collected using a single-threaded
-Release build with seed 42.
-
-| Events | Runtime (seconds) | Events/second | Final active orders |
-|---:|---:|---:|---:|
-| 1,000 | 0.000474 | 2,110,912 | 205 |
-| 10,000 | 0.003895 | 2,567,427 | 1,804 |
-| 100,000 | 0.097835 | 1,022,126 | 18,088 |
-| 1,000,000 | 39.094064 | 25,579 | 183,331 |
-
-### Measurement Environment
-
-- Intel Core i5-12450H
-- Ubuntu 26.04.1 LTS under WSL2
-- GCC 15.2.0
-- CMake 4.2.3
-- Ninja 1.13.2
-- C++20 Release build
-
-Timing uses `std::chrono::steady_clock` around the simulation loop.
-It includes event generation, matching, cancellations, statistics
-collection, and per-event consistency checks. Report formatting and
-simulator construction are excluded.
-
-These preliminary measurements represent individual runs. Performance
-depends on hardware, workload, compiler configuration, and order book
-state.
-
-Throughput decreases substantially at larger workloads as outstanding
-orders accumulate. Linear searches within price-level queues are a
-candidate for profiling and optimization.
 
 ## Architecture
 
@@ -216,31 +238,40 @@ and matching.
 
 ### Price-Time Priority
 
-Bid and ask levels are stored in sorted maps. Each price level maintains
-a FIFO linked list of resting orders.
+Bid and ask levels are stored in sorted maps. Each price level
+maintains a FIFO linked list of resting orders.
 
 Incoming orders execute against the best available opposing price.
 Orders at the same price execute in arrival order.
 
-Transactions occur at the resting order's price. Unfilled market order
-quantities are canceled, while eligible limit order quantities remain
-in the book.
+Transactions occur at the resting order's price. Unfilled market
+order quantities are canceled, while eligible limit order quantities
+remain in the book.
 
-### Active Order Indexing
+### Iterator-Based Cancellation
 
-An unordered map associates active order identifiers with their side
-and price. This enables average constant-time ID lookup and duplicate
-active order prevention.
+An unordered map associates each active order identifier with its
+side, price, and linked-list iterator.
 
-Random cancellation selection uses a vector and hash map with
-swap-and-pop removal, preserving the matching engine's separate FIFO
-execution order.
+The stored iterator enables constant-time removal of a located
+order within its price level. The complete cancellation operation
+also requires locating the corresponding price level.
+
+Partial executions preserve existing order iterators. Complete
+executions and cancellations remove the associated active index
+entries.
+
+Random cancellation selection uses a separate vector and hash map
+with swap-and-pop removal while preserving the order book's FIFO
+execution priority.
 
 ### Reproducibility
 
-Seeded pseudorandom generators support repeatable simulation experiments.
-Separate generator states are maintained for background event generation
-and cancellation target selection.
+Seeded pseudorandom generators support repeatable simulation
+experiments.
+
+Separate generator states are maintained for background event
+generation and cancellation target selection.
 
 Reproducibility is tested within the same implementation and build
 environment. Random distribution implementations may differ across
@@ -248,8 +279,8 @@ standard library implementations.
 
 ## Algorithmic Complexity
 
-Let P denote the number of occupied price levels on one side of the
-market and K the number of resting orders at a particular price level.
+Let P denote the number of occupied price levels on one side of
+the market.
 
 | Operation | Complexity |
 |---|---|
@@ -259,30 +290,71 @@ market and K the number of resting orders at a particular price level.
 | Resting order insertion | O(log P) average |
 | Active order ID lookup | O(1) average |
 | FIFO insertion and front removal | O(1) |
+| Indexed price-level removal | O(1) |
 | Random cancellation target selection | O(1) expected |
 | Cancellation pool removal | O(1) average |
-| Order book cancellation | O(log P + K) average |
+| Order book cancellation | O(log P) average |
 
 ## Testing
 
-Run the complete test suite:
+Run the complete automated test suite:
 
 ```bash
 ctest --test-dir build-release --output-on-failure
 ```
 
-Run the simulator integration tests separately:
+Run individual test suites:
 
 ```bash
+./build-release/riskbook_tests --gtest_filter='OrderBookTest.*'
 ./build-release/riskbook_tests --gtest_filter='MarketSimulatorTest.*'
 ```
 
-The automated test suite covers order validation, FIFO priority,
-partial fills, multi-level execution, duplicate identifiers,
-cancellations, arithmetic boundaries, stochastic event generation,
-simulation reproducibility, and accounting consistency.
+### Test Coverage
 
-GitHub Actions builds and tests the project automatically.
+| Test suite | Tests |
+|---|---:|
+| Order | 11 |
+| PriceLevel | 29 |
+| OrderBook | 65 |
+| ExecutionResult | 20 |
+| SimulationConfig | 12 |
+| EventGenerator | 16 |
+| ActiveOrderPool | 15 |
+| MarketSimulator | 18 |
+| **Total** | **186** |
+
+The test suite covers order validation, FIFO priority, partial fills,
+multi-level execution, cancellation, duplicate identifiers, iterator
+lifetime, arithmetic boundaries, simulation reproducibility, and
+accounting consistency.
+
+GitHub Actions automatically builds and tests the project.
+
+## Benchmark Visualization
+
+The recorded experimental data is included in the repository.
+
+Install the visualization dependencies using a virtual environment:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r benchmarks/requirements.txt
+```
+
+Regenerate the benchmark comparison and figures:
+
+```bash
+python benchmarks/compare_benchmarks.py
+python benchmarks/plot_benchmarks.py
+```
+
+The pinned plotting environment was generated using Python 3.14.
+
+For instructions on reproducing the original and optimized benchmark
+experiments, see the
+[technical report](docs/cancellation-optimization.md).
 
 ## Current Limitations
 
@@ -292,22 +364,24 @@ GitHub Actions builds and tests the project automatically.
 - Uniform cancellation selection
 - No exchange latency or transaction fee model
 - Outstanding orders may accumulate over longer simulations
-- Linear cancellation searches within individual price levels
+- Single-threaded matching engine
+- Benchmark results collected on one hardware configuration
 
 ## Roadmap
 
-- Cancellation performance profiling and optimization
-- Repeated performance benchmarks
 - Time-weighted average price execution
 - Participation-of-volume execution
 - Implementation shortfall and transaction cost analysis
 - Mark-to-market profit and loss
 - Value at Risk and Expected Shortfall
-- CSV exports and Python visualization
-- Technical report covering methodology, experiments, and limitations
+- Monte Carlo risk experiments
+- Financial simulation CSV exports
+- Python notebooks for quantitative analysis
+- Interactive market visualization
+- Comprehensive technical research report
 
 ## Scope
 
 RiskBook is an educational research project for studying financial
-market mechanics through simulation. It does not connect to live
-exchanges or execute real financial transactions.
+market mechanics. It does not connect to live exchanges or execute
+real financial transactions.
