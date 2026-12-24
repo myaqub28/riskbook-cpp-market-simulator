@@ -78,6 +78,7 @@ if(BUILD_TESTING)
         tests/TwapStrategyTests.cpp
         tests/TwapExecutorTests.cpp
         tests/ExecutionMetricsTests.cpp
+        tests/ExecutionComparisonTests.cpp
     )
 
     target_link_libraries(riskbook_tests PRIVATE
