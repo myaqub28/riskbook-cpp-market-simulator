@@ -30,6 +30,22 @@ add_executable(riskbook_compare
     app/compare_execution.cpp
 )
 
+add_executable(riskbook_experiments
+    app/run_experiments.cpp
+)
+
+target_link_libraries(riskbook_experiments PRIVATE
+    riskbook_core
+)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(riskbook_experiments PRIVATE
+        -Wall
+        -Wextra
+        -Wpedantic
+    )
+endif()
+
 target_link_libraries(riskbook_compare PRIVATE
     riskbook_core
 )
