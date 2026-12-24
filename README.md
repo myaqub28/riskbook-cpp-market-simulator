@@ -36,6 +36,11 @@ RiskBook is under active development.
 - Maker-price execution and transaction generation
 - Automatic removal of exhausted price levels
 - Cancellation of unfilled market order quantities
+- Hash-based active order indexing
+- Duplicate active order ID prevention
+- Order cancellation by ID
+- Cancellation of partially filled orders
+- Automatic cleanup of completed and canceled orders
 
 ### Planned
 
@@ -46,9 +51,6 @@ RiskBook is under active development.
 - Value at Risk and Expected Shortfall
 - Continuous integration with GitHub Actions
 - Performance benchmarks and statistical analysis
-- Active order indexing and cancellation by order ID
-- Duplicate active order ID prevention
-
 
 ## Requirements
 
@@ -72,9 +74,9 @@ ctest --test-dir build --output-on-failure
 ```
 
 The automated test suite covers order validation, FIFO priority,
-aggregate quantity accounting, partial and complete fills, price-level
-validation, price sorting, spread calculation, market depth, crossing
-order rejection, exception handling, and integer overflow protection.
+partial and complete fills, multi-level matching, price improvement,
+execution accounting, market depth, active order indexing, duplicate ID
+rejection, order cancellation, and exception handling.
 
 ## Example Output
 
@@ -147,6 +149,29 @@ Transactions execute at the resting order's price.
 Market orders consume available liquidity and cancel any unfilled
 remainder. Limit orders execute within their specified price constraints
 and place eligible remaining quantities into the resting book.
+
+Active orders are indexed by order ID using an unordered map containing
+their side and price. This provides average constant-time active order
+lookup and prevents duplicate active identifiers before matching begins.
+
+Cancellation locates the relevant price level through the active order
+index, removes the requested order, and updates aggregate quantity while
+preserving FIFO priority among the remaining orders.
+
+## Algorithmic Complexity
+
+Let P denote the number of occupied price levels on one side of the
+market and K the number of orders at a particular price level.
+
+| Operation | Complexity |
+|---|---|
+| Best bid and ask retrieval | O(1) |
+| Spread calculation | O(1) |
+| Price-level quantity lookup | O(log P) |
+| Resting order insertion | O(log P) average |
+| Active order ID lookup | O(1) average |
+| FIFO insertion and removal | O(1) |
+| Order cancellation | O(log P + K) average |
 
 ## Scope
 

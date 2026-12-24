@@ -23,6 +23,8 @@ public:
     void removeFront();
     void fillFront(Quantity quantity);
 
+    [[nodiscard]] bool cancelOrder(OrderId id);
+
 private:
     Price price_;
     Side side_;

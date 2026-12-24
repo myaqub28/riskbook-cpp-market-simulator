@@ -7,6 +7,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <unordered_map>
 
 namespace riskbook {
 
@@ -14,6 +15,7 @@ class OrderBook {
 public:
     [[nodiscard]] ExecutionResult submitOrder(const Order& order);
     void addLimitOrder(const Order& order);
+    [[nodiscard]] bool cancelOrder(OrderId id);
 
     [[nodiscard]] std::optional<Price> bestBid() const;
     [[nodiscard]] std::optional<Price> bestAsk() const;
@@ -25,14 +27,23 @@ public:
     [[nodiscard]] std::size_t bidLevelCount() const;
     [[nodiscard]] std::size_t askLevelCount() const;
 
+    [[nodiscard]] bool hasOrder(OrderId id) const;
+    [[nodiscard]] std::size_t activeOrderCount() const;
+    
     [[nodiscard]] bool empty() const;
 
 private:
+    void insertRestingOrder(const Order& order);
+    struct OrderLocation {
+        Side side;
+        Price price;
+    };
     using BidLevels = std::map<Price, PriceLevel, std::greater<Price>>;
     using AskLevels = std::map<Price, PriceLevel, std::less<Price>>;
 
     BidLevels bids_;
     AskLevels asks_;
+    std::unordered_map<OrderId, OrderLocation> activeOrders_;
 };
 
 } // namespace riskbook

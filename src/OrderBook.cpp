@@ -6,7 +6,10 @@
 namespace riskbook {
 ExecutionResult OrderBook::submitOrder(const Order& order) {
     ExecutionResult result{order};
-        auto match = [&order, &result](auto& levels) {
+    if (hasOrder(order.id)) {
+        throw std::invalid_argument("Duplicate active order ID");
+    }
+        auto match = [this, &order, &result](auto& levels) {
         while (!result.fullyFilled() && !levels.empty()) {
             auto it = levels.begin();
             const Price price = it->first;
@@ -36,7 +39,14 @@ ExecutionResult OrderBook::submitOrder(const Order& order) {
                 order.side
             });
 
+            const OrderId makerId = maker.id;
+            const bool makerFilled = fill == maker.quantity;
+
             level.fillFront(fill);
+
+            if (makerFilled) {
+                activeOrders_.erase(makerId);
+            }
 
             if (level.empty()) {
                 levels.erase(it);
@@ -59,7 +69,30 @@ ExecutionResult OrderBook::submitOrder(const Order& order) {
 
     return result;
 }
+
 void OrderBook::addLimitOrder(const Order& order) {
+    if (!order.isValid() || !order.limitPrice) {
+        throw std::invalid_argument("Invalid resting limit order");
+    }
+
+    const auto inserted = activeOrders_.emplace(
+        order.id,
+        OrderLocation{order.side, *order.limitPrice}
+    ).second;
+
+    if (!inserted) {
+        throw std::invalid_argument("Duplicate active order ID");
+    }
+
+    try {
+        insertRestingOrder(order);
+    } catch (...) {
+        activeOrders_.erase(order.id);
+        throw;
+    }
+}
+
+void OrderBook::insertRestingOrder(const Order& order) {
     if (!order.isValid()) {
         throw std::invalid_argument("Invalid order");
     }
@@ -170,6 +203,48 @@ std::size_t OrderBook::bidLevelCount() const {
 
 std::size_t OrderBook::askLevelCount() const {
     return asks_.size();
+}
+
+bool OrderBook::cancelOrder(OrderId id) {
+    auto entry = activeOrders_.find(id);
+
+    if (entry == activeOrders_.end()) {
+        return false;
+    }
+
+    const auto location = entry->second;
+
+    auto cancel = [id, location](auto& levels) {
+        auto level = levels.find(location.price);
+
+        if (level == levels.end() ||
+            !level->second.cancelOrder(id)) {
+            throw std::logic_error(
+                "Active order index is inconsistent"
+            );
+        }
+
+        if (level->second.empty()) {
+            levels.erase(level);
+        }
+    };
+
+    if (location.side == Side::Buy) {
+        cancel(bids_);
+    } else {
+        cancel(asks_);
+    }
+
+    activeOrders_.erase(entry);
+
+    return true;
+}
+bool OrderBook::hasOrder(OrderId id) const {
+    return activeOrders_.contains(id);
+}
+
+std::size_t OrderBook::activeOrderCount() const {
+    return activeOrders_.size();
 }
 
 bool OrderBook::empty() const {

@@ -2,6 +2,7 @@
 
 #include <limits>
 #include <stdexcept>
+#include <algorithm>
 
 namespace riskbook {
 
@@ -93,5 +94,20 @@ void PriceLevel::fillFront(Quantity quantity) {
 
     order.quantity -= quantity;
     totalQuantity_ -= quantity;
+}
+bool PriceLevel::cancelOrder(OrderId id) {
+    auto it = std::find_if(
+        orders_.begin(),
+        orders_.end(),
+        [id](const Order& order) {
+            return order.id == id;
+        }
+    );
+    if (it == orders_.end()) {
+        return false;
+    }
+    totalQuantity_ -= it->quantity;
+    orders_.erase(it);
+    return true;
 }
 } // namespace riskbook

@@ -554,5 +554,329 @@ TEST(OrderBookTest, InvalidSubmissionPreservesBook) {
     EXPECT_EQ(book.bidLevelCount(), 0u);
 }
 
+TEST(OrderBookTest, StartsWithEmptyOrderIndex) {
+    const OrderBook book;
+
+    EXPECT_EQ(book.activeOrderCount(), 0u);
+    EXPECT_FALSE(book.hasOrder(1));
+}
+
+TEST(OrderBookTest, RegistersRestingOrders) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{1, Side::Buy, 100, 10000});
+    book.addLimitOrder(Order{2, Side::Sell, 50, 10002});
+
+    EXPECT_TRUE(book.hasOrder(1));
+    EXPECT_TRUE(book.hasOrder(2));
+    EXPECT_EQ(book.activeOrderCount(), 2u);
+}
+
+TEST(OrderBookTest, IndexesOrdersSharingPriceLevel) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{1, Side::Buy, 100, 10000});
+    book.addLimitOrder(Order{2, Side::Buy, 50, 10000});
+
+    EXPECT_EQ(book.bidLevelCount(), 1u);
+    EXPECT_EQ(book.activeOrderCount(), 2u);
+
+    EXPECT_TRUE(book.hasOrder(1));
+    EXPECT_TRUE(book.hasOrder(2));
+}
+
+TEST(OrderBookTest, RejectsDuplicateRestingOrderId) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{1, Side::Buy, 100, 10000});
+
+    const Order duplicate{1, Side::Buy, 200, 9999};
+
+    EXPECT_THROW(
+        book.addLimitOrder(duplicate),
+        std::invalid_argument
+    );
+
+    EXPECT_EQ(book.activeOrderCount(), 1u);
+    EXPECT_EQ(book.bidLevelCount(), 1u);
+    EXPECT_EQ(book.bidQuantityAt(10000), 100);
+    EXPECT_EQ(book.bidQuantityAt(9999), 0);
+}
+
+TEST(OrderBookTest, RejectsDuplicateBeforeMatching) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{5, Side::Sell, 100, 10002});
+    book.addLimitOrder(Order{7, Side::Sell, 100, 10003});
+
+    const Order duplicate{7, Side::Buy, 150, std::nullopt};
+
+    EXPECT_THROW(
+        static_cast<void>(book.submitOrder(duplicate)),
+        std::invalid_argument
+    );
+
+    EXPECT_EQ(book.askQuantityAt(10002), 100);
+    EXPECT_EQ(book.askQuantityAt(10003), 100);
+    EXPECT_EQ(book.activeOrderCount(), 2u);
+
+    EXPECT_TRUE(book.hasOrder(5));
+    EXPECT_TRUE(book.hasOrder(7));
+}
+
+TEST(OrderBookTest, PartialFillPreservesActiveOrderId) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{5, Side::Sell, 100, 10002});
+
+    const auto result = book.submitOrder(
+        Order{9, Side::Buy, 60, std::nullopt}
+    );
+
+    EXPECT_EQ(result.executedQuantity(), 60);
+    EXPECT_TRUE(book.hasOrder(5));
+    EXPECT_FALSE(book.hasOrder(9));
+
+    EXPECT_EQ(book.activeOrderCount(), 1u);
+    EXPECT_EQ(book.askQuantityAt(10002), 40);
+}
+
+TEST(OrderBookTest, CompleteFillRemovesActiveOrderId) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{5, Side::Sell, 100, 10002});
+
+    const auto result = book.submitOrder(
+        Order{9, Side::Buy, 100, std::nullopt}
+    );
+
+    EXPECT_TRUE(result.fullyFilled());
+    EXPECT_FALSE(book.hasOrder(5));
+    EXPECT_FALSE(book.hasOrder(9));
+
+    EXPECT_EQ(book.activeOrderCount(), 0u);
+    EXPECT_TRUE(book.empty());
+}
+
+TEST(OrderBookTest, RegistersRestingLimitRemainder) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{5, Side::Sell, 100, 10002});
+
+    const auto result = book.submitOrder(
+        Order{9, Side::Buy, 150, 10003}
+    );
+
+    EXPECT_EQ(result.executedQuantity(), 100);
+    EXPECT_EQ(result.restingQuantity(), 50);
+
+    EXPECT_FALSE(book.hasOrder(5));
+    EXPECT_TRUE(book.hasOrder(9));
+
+    EXPECT_EQ(book.activeOrderCount(), 1u);
+    EXPECT_EQ(book.bidQuantityAt(10003), 50);
+}
+
+TEST(OrderBookTest, FailedInsertionRollsBackOrderIndex) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{5, Side::Sell, 100, 10002});
+
+    const Order crossing{9, Side::Buy, 100, 10003};
+
+    EXPECT_THROW(
+        book.addLimitOrder(crossing),
+        std::invalid_argument
+    );
+
+    EXPECT_FALSE(book.hasOrder(9));
+    EXPECT_TRUE(book.hasOrder(5));
+
+    EXPECT_EQ(book.activeOrderCount(), 1u);
+    EXPECT_EQ(book.askQuantityAt(10002), 100);
+}
+
+TEST(OrderBookTest, MultiLevelExecutionUpdatesOrderIndex) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{5, Side::Sell, 100, 10002});
+    book.addLimitOrder(Order{7, Side::Sell, 50, 10002});
+    book.addLimitOrder(Order{6, Side::Sell, 150, 10003});
+    book.addLimitOrder(Order{8, Side::Sell, 300, 10004});
+
+    const auto result = book.submitOrder(
+        Order{9, Side::Buy, 400, std::nullopt}
+    );
+
+    EXPECT_TRUE(result.fullyFilled());
+
+    EXPECT_FALSE(book.hasOrder(5));
+    EXPECT_FALSE(book.hasOrder(7));
+    EXPECT_FALSE(book.hasOrder(6));
+
+    EXPECT_TRUE(book.hasOrder(8));
+    EXPECT_FALSE(book.hasOrder(9));
+
+    EXPECT_EQ(book.activeOrderCount(), 1u);
+    EXPECT_EQ(book.askQuantityAt(10004), 200);
+}
+
+TEST(OrderBookTest, CancelsRestingBid) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{1, Side::Buy, 100, 10000});
+
+    EXPECT_TRUE(book.cancelOrder(1));
+
+    EXPECT_FALSE(book.hasOrder(1));
+    EXPECT_EQ(book.activeOrderCount(), 0u);
+    EXPECT_EQ(book.bidLevelCount(), 0u);
+    EXPECT_TRUE(book.empty());
+}
+
+TEST(OrderBookTest, CancelsRestingAsk) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{5, Side::Sell, 100, 10002});
+
+    EXPECT_TRUE(book.cancelOrder(5));
+
+    EXPECT_FALSE(book.hasOrder(5));
+    EXPECT_EQ(book.activeOrderCount(), 0u);
+    EXPECT_EQ(book.askLevelCount(), 0u);
+    EXPECT_TRUE(book.empty());
+}
+
+TEST(OrderBookTest, RejectsUnknownCancellation) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{1, Side::Buy, 100, 10000});
+
+    EXPECT_FALSE(book.cancelOrder(99));
+
+    EXPECT_TRUE(book.hasOrder(1));
+    EXPECT_EQ(book.activeOrderCount(), 1u);
+    EXPECT_EQ(book.bidQuantityAt(10000), 100);
+}
+
+TEST(OrderBookTest, RejectsRepeatedCancellation) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{1, Side::Buy, 100, 10000});
+
+    EXPECT_TRUE(book.cancelOrder(1));
+    EXPECT_FALSE(book.cancelOrder(1));
+
+    EXPECT_TRUE(book.empty());
+    EXPECT_EQ(book.activeOrderCount(), 0u);
+}
+
+TEST(OrderBookTest, CancellationUpdatesBestBid) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{1, Side::Buy, 100, 10000});
+    book.addLimitOrder(Order{2, Side::Buy, 200, 9999});
+
+    EXPECT_EQ(book.bestBid(), 10000);
+
+    EXPECT_TRUE(book.cancelOrder(1));
+
+    EXPECT_EQ(book.bestBid(), 9999);
+    EXPECT_EQ(book.bidLevelCount(), 1u);
+    EXPECT_EQ(book.activeOrderCount(), 1u);
+}
+
+TEST(OrderBookTest, CancellationUpdatesBestAsk) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{5, Side::Sell, 100, 10002});
+    book.addLimitOrder(Order{6, Side::Sell, 150, 10003});
+
+    EXPECT_EQ(book.bestAsk(), 10002);
+
+    EXPECT_TRUE(book.cancelOrder(5));
+
+    EXPECT_EQ(book.bestAsk(), 10003);
+    EXPECT_EQ(book.askLevelCount(), 1u);
+    EXPECT_EQ(book.activeOrderCount(), 1u);
+}
+
+TEST(OrderBookTest, CancellationPreservesOtherOrdersAtLevel) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{1, Side::Buy, 100, 10000});
+    book.addLimitOrder(Order{2, Side::Buy, 50, 10000});
+
+    EXPECT_TRUE(book.cancelOrder(1));
+
+    EXPECT_FALSE(book.hasOrder(1));
+    EXPECT_TRUE(book.hasOrder(2));
+
+    EXPECT_EQ(book.bidLevelCount(), 1u);
+    EXPECT_EQ(book.bidQuantityAt(10000), 50);
+    EXPECT_EQ(book.activeOrderCount(), 1u);
+}
+
+TEST(OrderBookTest, CancelsPartiallyExecutedOrder) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{5, Side::Sell, 100, 10002});
+
+    const auto result = book.submitOrder(
+        Order{9, Side::Buy, 60, std::nullopt}
+    );
+
+    EXPECT_EQ(result.executedQuantity(), 60);
+    EXPECT_EQ(book.askQuantityAt(10002), 40);
+
+    EXPECT_TRUE(book.cancelOrder(5));
+
+    EXPECT_FALSE(book.hasOrder(5));
+    EXPECT_TRUE(book.empty());
+    EXPECT_EQ(book.activeOrderCount(), 0u);
+
+    EXPECT_EQ(result.executedQuantity(), 60);
+}
+
+TEST(OrderBookTest, CancellationPreservesFifoMatching) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{50, Side::Sell, 100, 10002});
+    book.addLimitOrder(Order{10, Side::Sell, 100, 10002});
+    book.addLimitOrder(Order{30, Side::Sell, 100, 10002});
+
+    EXPECT_TRUE(book.cancelOrder(10));
+
+    const auto result = book.submitOrder(
+        Order{90, Side::Buy, 150, std::nullopt}
+    );
+
+    ASSERT_EQ(result.trades().size(), 2u);
+
+    EXPECT_EQ(result.trades()[0].makerOrderId, 50u);
+    EXPECT_EQ(result.trades()[0].quantity, 100);
+
+    EXPECT_EQ(result.trades()[1].makerOrderId, 30u);
+    EXPECT_EQ(result.trades()[1].quantity, 50);
+
+    EXPECT_EQ(book.askQuantityAt(10002), 50);
+    EXPECT_EQ(book.activeOrderCount(), 1u);
+}
+
+TEST(OrderBookTest, AllowsOrderIdReuseAfterCancellation) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{1, Side::Buy, 100, 10000});
+
+    EXPECT_TRUE(book.cancelOrder(1));
+
+    book.addLimitOrder(Order{1, Side::Sell, 150, 10005});
+
+    EXPECT_TRUE(book.hasOrder(1));
+    EXPECT_EQ(book.activeOrderCount(), 1u);
+    EXPECT_EQ(book.bestAsk(), 10005);
+    EXPECT_EQ(book.askQuantityAt(10005), 150);
+}
+
 } // namespace
 } // namespace riskbook

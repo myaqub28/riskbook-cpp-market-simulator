@@ -298,5 +298,72 @@ TEST(PriceLevelTest, RejectsOverfill) {
     EXPECT_EQ(level.orderCount(), 2u);
 }
 
+TEST(PriceLevelTest, CancelsSingleOrder) {
+    PriceLevel level{10000, Side::Buy};
+
+    level.addOrder(Order{1, Side::Buy, 100, 10000});
+
+    EXPECT_TRUE(level.cancelOrder(1));
+
+    EXPECT_TRUE(level.empty());
+    EXPECT_EQ(level.totalQuantity(), 0);
+    EXPECT_EQ(level.orderCount(), 0u);
+}
+
+TEST(PriceLevelTest, CancelsMiddleOrder) {
+    PriceLevel level{10000, Side::Buy};
+
+    level.addOrder(Order{1, Side::Buy, 100, 10000});
+    level.addOrder(Order{2, Side::Buy, 50, 10000});
+    level.addOrder(Order{3, Side::Buy, 75, 10000});
+
+    EXPECT_TRUE(level.cancelOrder(2));
+
+    EXPECT_EQ(level.totalQuantity(), 175);
+    EXPECT_EQ(level.orderCount(), 2u);
+    EXPECT_EQ(level.front().id, 1u);
+
+    level.removeFront();
+
+    EXPECT_EQ(level.front().id, 3u);
+}
+
+TEST(PriceLevelTest, RejectsUnknownCancellation) {
+    PriceLevel level{10000, Side::Buy};
+
+    level.addOrder(Order{1, Side::Buy, 100, 10000});
+
+    EXPECT_FALSE(level.cancelOrder(99));
+
+    EXPECT_EQ(level.totalQuantity(), 100);
+    EXPECT_EQ(level.orderCount(), 1u);
+}
+
+TEST(PriceLevelTest, CancelsPartiallyFilledOrder) {
+    PriceLevel level{10002, Side::Sell};
+
+    level.addOrder(Order{5, Side::Sell, 100, 10002});
+    level.addOrder(Order{7, Side::Sell, 50, 10002});
+
+    level.fillFront(60);
+
+    EXPECT_EQ(level.totalQuantity(), 90);
+
+    EXPECT_TRUE(level.cancelOrder(5));
+
+    EXPECT_EQ(level.totalQuantity(), 50);
+    EXPECT_EQ(level.orderCount(), 1u);
+    EXPECT_EQ(level.front().id, 7u);
+}
+
+TEST(PriceLevelTest, CancellationOnEmptyLevelReturnsFalse) {
+    PriceLevel level{10000, Side::Buy};
+
+    EXPECT_FALSE(level.cancelOrder(1));
+
+    EXPECT_TRUE(level.empty());
+    EXPECT_EQ(level.totalQuantity(), 0);
+}
+
 } // namespace
 } // namespace riskbook
