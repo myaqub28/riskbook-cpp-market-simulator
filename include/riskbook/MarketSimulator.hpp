@@ -8,6 +8,7 @@
 #include "riskbook/SimulationStats.hpp"
 
 #include <cstddef>
+#include <optional>
 #include <random>
 
 namespace riskbook {
@@ -17,6 +18,9 @@ public:
     explicit MarketSimulator(const SimulationConfig& config);
 
     [[nodiscard]] MarketEvent step();
+    [[nodiscard]] MarketEvent peekNextEvent();
+
+    void advanceTo(double targetTime);
 
     void run(SequenceNumber eventCount);
 
@@ -35,6 +39,11 @@ private:
     void processCancellation();
 
     EventGenerator generator_;
+    std::optional<MarketEvent> pendingEvent_{};
+
+    double currentTime_{};
+
+    SequenceNumber processedEvents_{};
     OrderBook orderBook_;
     ActiveOrderPool activeOrders_;
     SimulationStats stats_{};

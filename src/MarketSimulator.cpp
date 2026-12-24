@@ -3,6 +3,7 @@
 #include "riskbook/Order.hpp"
 
 #include <stdexcept>
+#include <cmath>
 #include <limits>
 
 namespace riskbook {
@@ -24,8 +25,16 @@ void addVolume(Quantity& total, Quantity amount) {
 
 } // namespace
 
+MarketEvent MarketSimulator::peekNextEvent() {
+    if (!pendingEvent_.has_value()) {
+        pendingEvent_ = generator_.next();
+    }
+
+    return *pendingEvent_;
+}
+
 MarketEvent MarketSimulator::step() {
-    const MarketEvent event = generator_.next();
+    const MarketEvent event = peekNextEvent();
 
     switch (event.type) {
         case EventType::LimitOrder:
@@ -39,8 +48,16 @@ MarketEvent MarketSimulator::step() {
     }
 
     if (orderBook_.activeOrderCount() != activeOrders_.size()) {
-        throw std::logic_error("Active order count mismatch");
+        throw std::logic_error(
+            "Active order count mismatch"
+        );
     }
+
+    currentTime_ = event.timestamp;
+
+    ++processedEvents_;
+
+    pendingEvent_.reset();
 
     return event;
 }
@@ -133,16 +150,31 @@ void MarketSimulator::run(SequenceNumber eventCount) {
     }
 }
 
+void MarketSimulator::advanceTo(double targetTime) {
+    if (!std::isfinite(targetTime) ||
+        targetTime < currentTime_) {
+        throw std::invalid_argument(
+            "Invalid simulation target time"
+        );
+    }
+
+    while (peekNextEvent().timestamp <= targetTime) {
+        static_cast<void>(step());
+    }
+
+    currentTime_ = targetTime;
+}
+
 const OrderBook& MarketSimulator::orderBook() const {
     return orderBook_;
 }
 
 SequenceNumber MarketSimulator::eventCount() const {
-    return generator_.eventCount();
+    return processedEvents_;
 }
 
 double MarketSimulator::currentTime() const {
-    return generator_.currentTime();
+    return currentTime_;
 }
 
 std::size_t MarketSimulator::activeOrderCount() const {

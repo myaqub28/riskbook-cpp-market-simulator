@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
+
 #include <stdexcept>
 
 namespace riskbook {
@@ -357,6 +359,199 @@ TEST(MarketSimulatorTest, ReproducesStatisticsWithSameSeed) {
     second.run(10000);
 
     EXPECT_EQ(first.stats(), second.stats());
+}
+
+TEST(MarketSimulatorTest, PeekDoesNotProcessEvent) {
+    const SimulationConfig config;
+    MarketSimulator simulator{config};
+
+    const auto event = simulator.peekNextEvent();
+
+    EXPECT_EQ(event.sequence, 1u);
+    EXPECT_EQ(simulator.eventCount(), 0u);
+    EXPECT_DOUBLE_EQ(simulator.currentTime(), 0.0);
+
+    EXPECT_EQ(simulator.stats().totalEvents(), 0u);
+    EXPECT_TRUE(simulator.orderBook().empty());
+}
+
+TEST(MarketSimulatorTest, RepeatedPeekReturnsSameEvent) {
+    const SimulationConfig config;
+    MarketSimulator simulator{config};
+
+    const auto first = simulator.peekNextEvent();
+    const auto second = simulator.peekNextEvent();
+
+    EXPECT_EQ(first, second);
+    EXPECT_EQ(simulator.eventCount(), 0u);
+}
+
+TEST(MarketSimulatorTest, StepConsumesPendingEvent) {
+    const SimulationConfig config;
+    MarketSimulator simulator{config};
+
+    const auto pending = simulator.peekNextEvent();
+    const auto processed = simulator.step();
+
+    EXPECT_EQ(pending, processed);
+    EXPECT_EQ(simulator.eventCount(), 1u);
+
+    EXPECT_DOUBLE_EQ(
+        simulator.currentTime(),
+        processed.timestamp
+    );
+}
+
+TEST(MarketSimulatorTest, PeekPreservesRandomSequence) {
+    const SimulationConfig config;
+
+    MarketSimulator first{config};
+    MarketSimulator second{config};
+
+    for (int i = 0; i < 1000; ++i) {
+        const auto pending = first.peekNextEvent();
+
+        EXPECT_EQ(pending, first.peekNextEvent());
+
+        const auto firstEvent = first.step();
+        const auto secondEvent = second.step();
+
+        ASSERT_EQ(firstEvent, secondEvent);
+    }
+
+    EXPECT_EQ(first.stats(), second.stats());
+}
+
+TEST(MarketSimulatorTest, AdvancesToRequestedTime) {
+    const SimulationConfig config;
+    MarketSimulator simulator{config};
+
+    simulator.advanceTo(10.0);
+
+    EXPECT_DOUBLE_EQ(simulator.currentTime(), 10.0);
+
+    EXPECT_GT(simulator.eventCount(), 0u);
+
+    EXPECT_GT(
+        simulator.peekNextEvent().timestamp,
+        10.0
+    );
+
+    EXPECT_EQ(
+        simulator.eventCount(),
+        simulator.stats().totalEvents()
+    );
+}
+
+TEST(MarketSimulatorTest, AdvancePreservesFutureEvent) {
+    const SimulationConfig config;
+    MarketSimulator simulator{config};
+
+    const auto pending = simulator.peekNextEvent();
+
+    ASSERT_GT(pending.timestamp, 0.0);
+
+    const double target = pending.timestamp / 2.0;
+
+    simulator.advanceTo(target);
+
+    EXPECT_EQ(simulator.eventCount(), 0u);
+    EXPECT_DOUBLE_EQ(simulator.currentTime(), target);
+
+    EXPECT_EQ(simulator.peekNextEvent(), pending);
+}
+
+TEST(MarketSimulatorTest, ProcessesEventAtExactTargetTime) {
+    const SimulationConfig config;
+    MarketSimulator simulator{config};
+
+    const auto pending = simulator.peekNextEvent();
+
+    simulator.advanceTo(pending.timestamp);
+
+    EXPECT_GE(simulator.eventCount(), 1u);
+
+    EXPECT_DOUBLE_EQ(
+        simulator.currentTime(),
+        pending.timestamp
+    );
+
+    EXPECT_GT(
+        simulator.peekNextEvent().timestamp,
+        pending.timestamp
+    );
+}
+
+TEST(MarketSimulatorTest, RejectsBackwardTime) {
+    const SimulationConfig config;
+    MarketSimulator simulator{config};
+
+    simulator.advanceTo(10.0);
+
+    EXPECT_THROW(
+        simulator.advanceTo(5.0),
+        std::invalid_argument
+    );
+
+    EXPECT_DOUBLE_EQ(simulator.currentTime(), 10.0);
+}
+
+TEST(MarketSimulatorTest, RejectsNonFiniteTargetTimes) {
+    const SimulationConfig config;
+    MarketSimulator simulator{config};
+
+    EXPECT_THROW(
+        simulator.advanceTo(
+            std::numeric_limits<double>::infinity()
+        ),
+        std::invalid_argument
+    );
+
+    EXPECT_THROW(
+        simulator.advanceTo(
+            std::numeric_limits<double>::quiet_NaN()
+        ),
+        std::invalid_argument
+    );
+
+    EXPECT_EQ(simulator.eventCount(), 0u);
+}
+
+TEST(MarketSimulatorTest, IncrementalAdvancementMatchesSingleAdvance) {
+    const SimulationConfig config;
+
+    MarketSimulator first{config};
+    MarketSimulator second{config};
+
+    first.advanceTo(10.0);
+
+    for (int secondIndex = 1; secondIndex <= 10; ++secondIndex) {
+        second.advanceTo(static_cast<double>(secondIndex));
+    }
+
+    EXPECT_EQ(first.eventCount(), second.eventCount());
+
+    EXPECT_DOUBLE_EQ(
+        first.currentTime(),
+        second.currentTime()
+    );
+
+    EXPECT_EQ(first.stats(), second.stats());
+
+    EXPECT_EQ(
+        first.orderBook().bestBid(),
+        second.orderBook().bestBid()
+    );
+
+    EXPECT_EQ(
+        first.orderBook().bestAsk(),
+        second.orderBook().bestAsk()
+    );
+
+    EXPECT_EQ(
+        first.peekNextEvent(),
+        second.peekNextEvent()
+    );
 }
 
 } // namespace
