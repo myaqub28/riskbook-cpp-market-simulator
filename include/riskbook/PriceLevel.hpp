@@ -26,6 +26,16 @@ public:
     [[nodiscard]] bool cancelOrder(OrderId id);
 
 private:
+    friend class OrderBook;
+
+    using OrderIterator = std::list<Order>::iterator;
+
+    [[nodiscard]] OrderIterator addIndexedOrder(
+        const Order& order
+    );
+
+    void eraseIndexedOrder(OrderIterator position);
+
     Price price_;
     Side side_;
     Quantity totalQuantity_{};

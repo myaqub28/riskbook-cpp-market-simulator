@@ -42,6 +42,12 @@ const Order& PriceLevel::front() const {
 }
 
 void PriceLevel::addOrder(const Order& order) {
+    static_cast<void>(addIndexedOrder(order));
+}
+
+PriceLevel::OrderIterator PriceLevel::addIndexedOrder(
+    const Order& order
+) {
     if (!order.isValid()) {
         throw std::invalid_argument("Invalid order");
     }
@@ -63,8 +69,14 @@ void PriceLevel::addOrder(const Order& order) {
         throw std::overflow_error("Price level quantity overflow");
     }
 
-    orders_.push_back(order);
+    const auto position = orders_.insert(
+        orders_.end(),
+        order
+    );
+
     totalQuantity_ += order.quantity;
+
+    return position;
 }
 
 void PriceLevel::removeFront() {
@@ -95,6 +107,11 @@ void PriceLevel::fillFront(Quantity quantity) {
     order.quantity -= quantity;
     totalQuantity_ -= quantity;
 }
+void PriceLevel::eraseIndexedOrder(OrderIterator position) {
+    totalQuantity_ -= position->quantity;
+
+    orders_.erase(position);
+}
 bool PriceLevel::cancelOrder(OrderId id) {
     auto it = std::find_if(
         orders_.begin(),
@@ -106,8 +123,7 @@ bool PriceLevel::cancelOrder(OrderId id) {
     if (it == orders_.end()) {
         return false;
     }
-    totalQuantity_ -= it->quantity;
-    orders_.erase(it);
+    eraseIndexedOrder(it);
     return true;
 }
 } // namespace riskbook
