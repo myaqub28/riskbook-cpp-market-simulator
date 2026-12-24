@@ -13,6 +13,13 @@ namespace riskbook {
 
 class OrderBook {
 public:
+    OrderBook() = default;
+
+    OrderBook(const OrderBook&) = delete;
+    OrderBook& operator=(const OrderBook&) = delete;
+
+    OrderBook(OrderBook&&) = delete;
+    OrderBook& operator=(OrderBook&&) = delete;
     [[nodiscard]] ExecutionResult submitOrder(const Order& order);
     void addLimitOrder(const Order& order);
     [[nodiscard]] bool cancelOrder(OrderId id);
@@ -33,10 +40,11 @@ public:
     [[nodiscard]] bool empty() const;
 
 private:
-    void insertRestingOrder(const Order& order);
+    [[nodiscard]] PriceLevel::OrderIterator insertRestingOrder(const Order& order);
     struct OrderLocation {
         Side side;
         Price price;
+        PriceLevel::OrderIterator position;
     };
     using BidLevels = std::map<Price, PriceLevel, std::greater<Price>>;
     using AskLevels = std::map<Price, PriceLevel, std::less<Price>>;

@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 #include <optional>
 #include <stdexcept>
+#include <type_traits>
 
 namespace riskbook {
 namespace {
@@ -876,6 +877,222 @@ TEST(OrderBookTest, AllowsOrderIdReuseAfterCancellation) {
     EXPECT_EQ(book.activeOrderCount(), 1u);
     EXPECT_EQ(book.bestAsk(), 10005);
     EXPECT_EQ(book.askQuantityAt(10005), 150);
+}
+
+TEST(OrderBookTest, IndexedCancellationPreservesNeighbors) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{1, Side::Buy, 100, 10000});
+    book.addLimitOrder(Order{2, Side::Buy, 200, 10000});
+    book.addLimitOrder(Order{3, Side::Buy, 300, 10000});
+
+    ASSERT_TRUE(book.cancelOrder(2));
+
+    EXPECT_TRUE(book.hasOrder(1));
+    EXPECT_FALSE(book.hasOrder(2));
+    EXPECT_TRUE(book.hasOrder(3));
+
+    EXPECT_EQ(book.bidQuantityAt(10000), 400);
+
+    EXPECT_TRUE(book.cancelOrder(1));
+    EXPECT_TRUE(book.cancelOrder(3));
+
+    EXPECT_TRUE(book.empty());
+    EXPECT_EQ(book.activeOrderCount(), 0u);
+}
+
+TEST(OrderBookTest, IndexedCancellationRejectsRepeatedRemoval) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{1, Side::Sell, 100, 10000});
+
+    ASSERT_TRUE(book.cancelOrder(1));
+
+    EXPECT_FALSE(book.cancelOrder(1));
+    EXPECT_FALSE(book.hasOrder(1));
+
+    EXPECT_TRUE(book.empty());
+    EXPECT_EQ(book.activeOrderCount(), 0u);
+}
+
+TEST(OrderBookTest, IndexedCancellationAfterPartialFill) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{1, Side::Sell, 100, 10000});
+
+    const auto result = book.submitOrder(
+        Order{2, Side::Buy, 40, std::nullopt}
+    );
+
+    ASSERT_EQ(result.executedQuantity(), 40);
+
+    EXPECT_TRUE(book.hasOrder(1));
+    EXPECT_EQ(book.askQuantityAt(10000), 60);
+
+    EXPECT_TRUE(book.cancelOrder(1));
+
+    EXPECT_FALSE(book.hasOrder(1));
+    EXPECT_EQ(book.askQuantityAt(10000), 0);
+    EXPECT_TRUE(book.empty());
+}
+
+TEST(OrderBookTest, FullyExecutedOrderCannotBeCanceledAgain) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{1, Side::Sell, 100, 10000});
+
+    const auto result = book.submitOrder(
+        Order{2, Side::Buy, 100, std::nullopt}
+    );
+
+    ASSERT_EQ(result.executedQuantity(), 100);
+
+    EXPECT_FALSE(book.hasOrder(1));
+    EXPECT_FALSE(book.cancelOrder(1));
+
+    EXPECT_EQ(book.activeOrderCount(), 0u);
+    EXPECT_TRUE(book.empty());
+}
+
+TEST(OrderBookTest, ReusesCanceledIdAtDifferentPrice) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{1, Side::Buy, 100, 10000});
+
+    ASSERT_TRUE(book.cancelOrder(1));
+
+    book.addLimitOrder(Order{1, Side::Buy, 250, 9950});
+
+    EXPECT_TRUE(book.hasOrder(1));
+    EXPECT_EQ(book.bidQuantityAt(10000), 0);
+    EXPECT_EQ(book.bidQuantityAt(9950), 250);
+
+    EXPECT_TRUE(book.cancelOrder(1));
+
+    EXPECT_TRUE(book.empty());
+}
+
+TEST(OrderBookTest, ReusesFilledIdOnOppositeSide) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{1, Side::Sell, 100, 10000});
+
+    const auto result = book.submitOrder(
+        Order{2, Side::Buy, 100, std::nullopt}
+    );
+
+    ASSERT_TRUE(result.fullyFilled());
+
+    book.addLimitOrder(Order{1, Side::Buy, 75, 9900});
+
+    EXPECT_TRUE(book.hasOrder(1));
+    EXPECT_EQ(book.bidQuantityAt(9900), 75);
+
+    EXPECT_TRUE(book.cancelOrder(1));
+
+    EXPECT_TRUE(book.empty());
+}
+
+TEST(OrderBookTest, IndexedCancellationPreservesFifoExecution) {
+    OrderBook book;
+
+    book.addLimitOrder(Order{1, Side::Sell, 100, 10000});
+    book.addLimitOrder(Order{2, Side::Sell, 100, 10000});
+    book.addLimitOrder(Order{3, Side::Sell, 100, 10000});
+    book.addLimitOrder(Order{4, Side::Sell, 100, 10000});
+
+    ASSERT_TRUE(book.cancelOrder(2));
+
+    const auto result = book.submitOrder(
+        Order{5, Side::Buy, 250, std::nullopt}
+    );
+
+    ASSERT_EQ(result.trades().size(), 3u);
+
+    EXPECT_EQ(result.trades()[0].makerOrderId, 1u);
+    EXPECT_EQ(result.trades()[1].makerOrderId, 3u);
+    EXPECT_EQ(result.trades()[2].makerOrderId, 4u);
+
+    EXPECT_EQ(result.executedQuantity(), 250);
+
+    EXPECT_FALSE(book.hasOrder(1));
+    EXPECT_FALSE(book.hasOrder(2));
+    EXPECT_FALSE(book.hasOrder(3));
+    EXPECT_TRUE(book.hasOrder(4));
+
+    EXPECT_EQ(book.askQuantityAt(10000), 50);
+
+    EXPECT_TRUE(book.cancelOrder(4));
+    EXPECT_TRUE(book.empty());
+}
+
+TEST(OrderBookTest, IndexedCancellationSurvivesLargeInsertions) {
+    OrderBook book;
+
+    constexpr OrderId count = 10000;
+
+    for (OrderId id = 1; id <= count; ++id) {
+        book.addLimitOrder(
+            Order{id, Side::Buy, 10, 10000}
+        );
+    }
+
+    ASSERT_EQ(book.activeOrderCount(), 10000u);
+    ASSERT_EQ(book.bidQuantityAt(10000), 100000);
+
+    for (OrderId id = 2; id <= count; id += 2) {
+        ASSERT_TRUE(book.cancelOrder(id));
+    }
+
+    EXPECT_EQ(book.activeOrderCount(), 5000u);
+    EXPECT_EQ(book.bidQuantityAt(10000), 50000);
+
+    for (OrderId id = 1; id <= count; id += 2) {
+        ASSERT_TRUE(book.hasOrder(id));
+        ASSERT_TRUE(book.cancelOrder(id));
+    }
+
+    EXPECT_TRUE(book.empty());
+    EXPECT_EQ(book.activeOrderCount(), 0u);
+}
+
+TEST(OrderBookTest, RecreatesPriceLevelWithoutStaleIterators) {
+    OrderBook book;
+
+    for (OrderId id = 1; id <= 1000; ++id) {
+        book.addLimitOrder(
+            Order{id, Side::Sell, 25, 10000}
+        );
+
+        ASSERT_EQ(book.askLevelCount(), 1u);
+        ASSERT_TRUE(book.hasOrder(id));
+
+        ASSERT_TRUE(book.cancelOrder(id));
+
+        ASSERT_EQ(book.askLevelCount(), 0u);
+        ASSERT_EQ(book.activeOrderCount(), 0u);
+        ASSERT_TRUE(book.empty());
+    }
+}
+
+TEST(OrderBookTest, PreventsUnsafeCopyAndMoveOperations) {
+    static_assert(
+        !std::is_copy_constructible_v<OrderBook>
+    );
+
+    static_assert(
+        !std::is_copy_assignable_v<OrderBook>
+    );
+
+    static_assert(
+        !std::is_move_constructible_v<OrderBook>
+    );
+
+    static_assert(
+        !std::is_move_assignable_v<OrderBook>
+    );
+
+    SUCCEED();
 }
 
 } // namespace

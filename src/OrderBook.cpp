@@ -75,24 +75,28 @@ void OrderBook::addLimitOrder(const Order& order) {
         throw std::invalid_argument("Invalid resting limit order");
     }
 
-    const auto inserted = activeOrders_.emplace(
+    auto [entry, inserted] = activeOrders_.try_emplace(
         order.id,
-        OrderLocation{order.side, *order.limitPrice}
-    ).second;
+        OrderLocation{
+            order.side,
+            *order.limitPrice,
+            {}
+        }
+    );
 
     if (!inserted) {
         throw std::invalid_argument("Duplicate active order ID");
     }
 
     try {
-        insertRestingOrder(order);
+        entry->second.position = insertRestingOrder(order);
     } catch (...) {
-        activeOrders_.erase(order.id);
+        activeOrders_.erase(entry);
         throw;
     }
 }
 
-void OrderBook::insertRestingOrder(const Order& order) {
+PriceLevel::OrderIterator OrderBook::insertRestingOrder(const Order& order) {
     if (!order.isValid()) {
         throw std::invalid_argument("Invalid order");
     }
@@ -126,7 +130,7 @@ void OrderBook::insertRestingOrder(const Order& order) {
             bids_.try_emplace(price, price, Side::Buy);
 
         try {
-            it->second.addOrder(order);
+            return it->second.addIndexedOrder(order);
         } catch (...) {
             if (inserted) {
                 bids_.erase(it);
@@ -139,7 +143,7 @@ void OrderBook::insertRestingOrder(const Order& order) {
             asks_.try_emplace(price, price, Side::Sell);
 
         try {
-            it->second.addOrder(order);
+            return it->second.addIndexedOrder(order);
         } catch (...) {
             if (inserted) {
                 asks_.erase(it);
@@ -212,17 +216,18 @@ bool OrderBook::cancelOrder(OrderId id) {
         return false;
     }
 
-    const auto location = entry->second;
+    const auto& location = entry->second;
 
-    auto cancel = [id, location](auto& levels) {
+    auto cancel = [&location](auto& levels) {
         auto level = levels.find(location.price);
 
-        if (level == levels.end() ||
-            !level->second.cancelOrder(id)) {
+        if (level == levels.end()) {
             throw std::logic_error(
                 "Active order index is inconsistent"
             );
         }
+
+        level->second.eraseIndexedOrder(location.position);
 
         if (level->second.empty()) {
             levels.erase(level);
@@ -239,6 +244,7 @@ bool OrderBook::cancelOrder(OrderId id) {
 
     return true;
 }
+
 bool OrderBook::hasOrder(OrderId id) const {
     return activeOrders_.contains(id);
 }
