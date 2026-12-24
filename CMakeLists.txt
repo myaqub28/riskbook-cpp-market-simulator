@@ -94,6 +94,22 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     )
 endif()
 
+add_executable(riskbook_market_activity
+    app/market_activity_sensitivity.cpp
+)
+
+target_link_libraries(riskbook_market_activity PRIVATE
+    riskbook_core
+)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(riskbook_market_activity PRIVATE
+        -Wall
+        -Wextra
+        -Wpedantic
+    )
+endif()
+
 include(CTest)
 
 if(BUILD_TESTING)
