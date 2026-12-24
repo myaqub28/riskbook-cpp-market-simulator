@@ -19,6 +19,7 @@ add_library(riskbook_core STATIC
     src/TwapStrategy.cpp
     src/TwapExecutor.cpp
     src/ExecutionMetrics.cpp
+    src/ExecutionExperiment.cpp
 )
 
 target_include_directories(riskbook_core PUBLIC
@@ -79,6 +80,7 @@ if(BUILD_TESTING)
         tests/TwapExecutorTests.cpp
         tests/ExecutionMetricsTests.cpp
         tests/ExecutionComparisonTests.cpp
+        tests/ExecutionExperimentTests.cpp
     )
 
     target_link_libraries(riskbook_tests PRIVATE
