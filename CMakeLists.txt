@@ -16,6 +16,7 @@ add_library(riskbook_core STATIC
     src/EventGenerator.cpp
     src/ActiveOrderPool.cpp
     src/MarketSimulator.cpp
+    src/TwapStrategy.cpp
 )
 
 target_include_directories(riskbook_core PUBLIC
@@ -56,6 +57,7 @@ if(BUILD_TESTING)
         tests/EventGeneratorTests.cpp
         tests/ActiveOrderPoolTests.cpp
         tests/MarketSimulatorTests.cpp
+        tests/TwapStrategyTests.cpp
     )
 
     target_link_libraries(riskbook_tests PRIVATE
