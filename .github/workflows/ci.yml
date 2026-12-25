@@ -14,7 +14,7 @@ jobs:
   build-and-test:
     name: Build and Test
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -65,3 +65,156 @@ jobs:
 
       - name: Validate market activity results
         run: python3 -S build-ci-validation/scripts/validate_market_activity.py
+
+      - name: Set up Python research environment
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: benchmarks/requirements.txt
+
+      - name: Install research dependencies
+        run: |
+          python -m pip install -r benchmarks/requirements.txt
+          python -m pip check
+
+      - name: Prepare strategy research validation
+        run: |
+          cp scripts/*.py build-ci-validation/scripts/
+
+      - name: Generate baseline strategy experiments
+        working-directory: build-ci-validation
+        run: |
+          ../build/riskbook_strategy_experiments \
+            data/experiments/strategy_baseline.csv \
+            baseline
+
+      - name: Generate participation sensitivity experiments
+        working-directory: build-ci-validation
+        run: |
+          ../build/riskbook_strategy_experiments \
+            data/experiments/strategy_participation.csv \
+            participation
+
+      - name: Generate participation boundary experiments
+        working-directory: build-ci-validation
+        run: |
+          ../build/riskbook_strategy_experiments \
+            data/experiments/strategy_participation_boundary.csv \
+            boundary
+
+      - name: Generate strategy order size experiments
+        working-directory: build-ci-validation
+        run: |
+          ../build/riskbook_strategy_experiments \
+            data/experiments/strategy_order_size.csv \
+            order-size
+
+      - name: Generate strategy market activity experiments
+        working-directory: build-ci-validation
+        run: |
+          ../build/riskbook_strategy_experiments \
+            data/experiments/strategy_market_activity.csv \
+            market-activity
+
+      - name: Validate three-strategy research datasets
+        working-directory: build-ci-validation
+        run: |
+          python scripts/validate_strategy_experiments.py \
+            data/experiments/strategy_baseline.csv
+
+          python scripts/validate_strategy_participation.py \
+            data/experiments/strategy_participation.csv \
+            data/experiments/strategy_baseline.csv
+
+          python scripts/validate_participation_boundary.py \
+            data/experiments/strategy_participation_boundary.csv \
+            data/experiments/strategy_participation.csv \
+            data/experiments/strategy_baseline.csv
+
+          python scripts/validate_strategy_order_size.py
+
+          python scripts/validate_strategy_market_activity.py
+
+      - name: Run research regression tests
+        working-directory: build-ci-validation
+        run: |
+          python -m unittest discover \
+            -s scripts \
+            -p "test_*market_activity.py" \
+            -v
+
+      - name: Run statistical analysis
+        working-directory: build-ci-validation
+        run: |
+          python scripts/analyze_strategy_experiments.py \
+            data/experiments/strategy_baseline.csv \
+            data/experiments/analysis
+
+          python scripts/analyze_strategy_participation.py \
+            data/experiments/strategy_participation.csv \
+            data/experiments/strategy_baseline.csv \
+            data/experiments/participation_analysis
+
+          python scripts/analyze_participation_boundary.py \
+            data/experiments/strategy_participation_boundary.csv \
+            data/experiments/strategy_participation.csv \
+            data/experiments/strategy_baseline.csv \
+            data/experiments/boundary_analysis
+
+          python scripts/analyze_strategy_order_size.py
+
+          python scripts/analyze_strategy_market_activity.py
+
+      - name: Verify generated strategy dataset sizes
+        working-directory: build-ci-validation
+        run: |
+          python - <<'PY'
+          import csv
+
+          from pathlib import Path
+
+          directory = Path("data/experiments")
+
+          expected = {
+              "strategy_baseline.csv": 300,
+              "strategy_participation.csv": 2700,
+              "strategy_participation_boundary.csv": 4800,
+              "strategy_order_size.csv": 2700,
+              "strategy_market_activity.csv": 7500,
+          }
+
+          total = 0
+
+          for filename, expected_rows in expected.items():
+              path = directory / filename
+
+              with path.open(
+                  encoding="utf-8",
+                  newline="",
+              ) as file:
+                  rows = sum(
+                      1 for _ in csv.DictReader(file)
+                  )
+
+              if rows != expected_rows:
+                  raise ValueError(
+                      f"{filename}: expected "
+                      f"{expected_rows}, received {rows}"
+                  )
+
+              total += rows
+
+              print(f"{filename}: {rows:,} rows")
+
+          if total != 18000:
+              raise ValueError(
+                  f"Unexpected observation count: {total}"
+              )
+
+          print("All 18,000 strategy observations verified.")
+          PY
+
+      - name: Check tracked research artifacts
+        run: |
+          git diff --exit-code -- data/experiments docs/figures
