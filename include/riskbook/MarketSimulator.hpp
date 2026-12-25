@@ -6,8 +6,11 @@
 #include "riskbook/OrderBook.hpp"
 #include "riskbook/SimulationConfig.hpp"
 #include "riskbook/SimulationStats.hpp"
+#include "riskbook/ScheduledOrder.hpp"
+#include "riskbook/StrategyExecution.hpp"
 
 #include <cstddef>
+#include <optional>
 #include <random>
 
 namespace riskbook {
@@ -17,6 +20,12 @@ public:
     explicit MarketSimulator(const SimulationConfig& config);
 
     [[nodiscard]] MarketEvent step();
+    [[nodiscard]] MarketEvent peekNextEvent();
+
+    void advanceTo(double targetTime);
+    [[nodiscard]] StrategyExecution submitStrategyOrder(
+        const ScheduledOrder& child
+    );
 
     void run(SequenceNumber eventCount);
 
@@ -33,8 +42,20 @@ private:
     void processOrder(const MarketEvent& event);
 
     void processCancellation();
+    void synchronizeFilledOrders(
+        const ExecutionResult& result
+    );
 
     EventGenerator generator_;
+    std::optional<MarketEvent> pendingEvent_{};
+
+    double currentTime_{};
+
+    SequenceNumber processedEvents_{};
+    static constexpr OrderId firstStrategyOrderId_ =
+        OrderId{1} << 63;
+
+    OrderId nextStrategyOrderId_{firstStrategyOrderId_};
     OrderBook orderBook_;
     ActiveOrderPool activeOrders_;
     SimulationStats stats_{};
