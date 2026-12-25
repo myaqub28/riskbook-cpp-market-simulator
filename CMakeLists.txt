@@ -68,6 +68,11 @@ riskbook_add_application(
 )
 
 riskbook_add_application(
+    riskbook_compare_strategies
+    app/compare_strategies.cpp
+)
+
+riskbook_add_application(
     riskbook_experiments
     app/run_experiments.cpp
 )
