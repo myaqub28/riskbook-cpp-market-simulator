@@ -24,7 +24,7 @@ ExecutionMetrics ExecutionMetrics::calculate(
 
     long double tradedNotionalCents{};
 
-        for (const auto& execution : report.executions) {
+    for (const auto& execution : report.executions) {
         const auto& child = execution.scheduledOrder;
         const auto& order = execution.result.order();
 
@@ -175,6 +175,79 @@ ExecutionMetrics ExecutionMetrics::calculate(
             priceDifference /
             *metrics.arrivalMidpoint *
             10000.0L;
+    }
+
+    if ((report.terminalBid && *report.terminalBid <= 0) ||
+        (report.terminalAsk && *report.terminalAsk <= 0)) {
+        throw std::invalid_argument(
+            "Invalid terminal price"
+        );
+    }
+
+    if (report.terminalBid && report.terminalAsk) {
+        if (*report.terminalBid >= *report.terminalAsk) {
+            throw std::invalid_argument(
+                "Invalid terminal spread"
+            );
+        }
+
+        metrics.terminalMidpoint =
+            (
+                static_cast<long double>(*report.terminalBid) +
+                static_cast<long double>(*report.terminalAsk)
+            ) / 200.0L;
+    }
+
+    if (metrics.unfilledQuantity == 0) {
+        metrics.opportunityCostDollars = 0.0L;
+    } else if (metrics.arrivalMidpoint &&
+               metrics.terminalMidpoint) {
+        const long double direction =
+            report.parent.side == Side::Buy
+                ? 1.0L
+                : -1.0L;
+
+        const long double residualPriceDifference =
+            direction *
+            (
+                *metrics.terminalMidpoint -
+                *metrics.arrivalMidpoint
+            );
+
+        metrics.opportunityCostDollars =
+            residualPriceDifference *
+            static_cast<long double>(
+                metrics.unfilledQuantity
+            );
+    }
+
+    if (metrics.arrivalMidpoint &&
+        metrics.opportunityCostDollars) {
+        const long double benchmarkNotional =
+            *metrics.arrivalMidpoint *
+            static_cast<long double>(
+                metrics.requestedQuantity
+            );
+
+        metrics.opportunityCostBps =
+            *metrics.opportunityCostDollars /
+            benchmarkNotional *
+            10000.0L;
+
+        if (metrics.executedQuantity == 0 ||
+            metrics.executionCostDollars) {
+            const long double executedCost =
+                metrics.executionCostDollars.value_or(0.0L);
+
+            metrics.implementationShortfallDollars =
+                executedCost +
+                *metrics.opportunityCostDollars;
+
+            metrics.implementationShortfallBps =
+                *metrics.implementationShortfallDollars /
+                benchmarkNotional *
+                10000.0L;
+        }
     }
 
     return metrics;

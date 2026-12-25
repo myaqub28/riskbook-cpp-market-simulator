@@ -2,7 +2,11 @@
 
 #include "riskbook/ExecutionExperiment.hpp"
 #include "riskbook/ExecutionMetrics.hpp"
+#include "riskbook/MarketSimulator.hpp"
+#include "riskbook/PovExecutor.hpp"
 #include "riskbook/PovStrategy.hpp"
+#include "riskbook/TwapExecutor.hpp"
+#include "riskbook/TwapStrategy.hpp"
 
 #include <gtest/gtest.h>
 
@@ -69,6 +73,31 @@ void expectEqualMetrics(
         first.realizedParticipationRate,
         second.realizedParticipationRate
     );
+
+        EXPECT_EQ(
+        first.terminalMidpoint,
+        second.terminalMidpoint
+    );
+
+    EXPECT_EQ(
+        first.opportunityCostDollars,
+        second.opportunityCostDollars
+    );
+
+    EXPECT_EQ(
+        first.opportunityCostBps,
+        second.opportunityCostBps
+    );
+
+    EXPECT_EQ(
+        first.implementationShortfallDollars,
+        second.implementationShortfallDollars
+    );
+
+    EXPECT_EQ(
+        first.implementationShortfallBps,
+        second.implementationShortfallBps
+    );
 }
 
 void expectQuantityConservation(
@@ -92,6 +121,63 @@ void expectQuantityConservation(
 
     EXPECT_GE(metrics.fillRate, 0.0);
     EXPECT_LE(metrics.fillRate, 1.0);
+}
+
+void expectTerminalSnapshot(
+    const ExecutionReport& report,
+    MarketSimulator& simulator,
+    double expectedEndTime
+) {
+    EXPECT_DOUBLE_EQ(
+        report.endTime,
+        expectedEndTime
+    );
+
+    EXPECT_DOUBLE_EQ(
+        simulator.currentTime(),
+        expectedEndTime
+    );
+
+    const auto expectedBid =
+        simulator.orderBook().bestBid();
+
+    const auto expectedAsk =
+        simulator.orderBook().bestAsk();
+
+    EXPECT_EQ(
+        report.terminalBid,
+        expectedBid
+    );
+
+    EXPECT_EQ(
+        report.terminalAsk,
+        expectedAsk
+    );
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    if (expectedBid && expectedAsk) {
+        ASSERT_TRUE(
+            metrics.terminalMidpoint.has_value()
+        );
+
+        const long double expectedMidpoint =
+            (
+                static_cast<long double>(*expectedBid) +
+                static_cast<long double>(*expectedAsk)
+            ) / 200.0L;
+
+        EXPECT_NEAR(
+            *metrics.terminalMidpoint,
+            expectedMidpoint,
+            1e-10L
+        );
+    } else {
+        EXPECT_FALSE(
+            metrics.terminalMidpoint.has_value()
+        );
+    }
 }
 
 TEST(StrategyExperimentTest, AcceptsDefaultConfiguration) {
@@ -529,6 +615,373 @@ TEST(StrategyExperimentTest, CalculatesPairwiseSavings) {
             *twapPov.savingsBps(),
         *immediatePov.savingsBps(),
         1e-9L
+    );
+}
+
+TEST(ShortfallIntegrationTest, ImmediateCapturesDeadlineQuotes) {
+    const StrategyExperimentConfig config{};
+
+    auto marketConfig = config.execution.market;
+    marketConfig.seed = 42;
+
+    MarketSimulator simulator{marketConfig};
+
+    const ParentOrder parent{
+        1,
+        Side::Buy,
+        1000
+    };
+
+    const double warmup =
+        config.execution.warmupSeconds;
+
+    const double duration =
+        config.execution.executionSeconds;
+
+    const double expectedEndTime =
+        simulator.currentTime() + warmup + duration;
+
+    const TwapExecutor executor{
+        TwapStrategy{duration, 1}
+    };
+
+    const auto report =
+        executor.execute(
+            simulator,
+            parent,
+            warmup
+        );
+
+    ASSERT_EQ(report.executions.size(), 1u);
+
+    expectTerminalSnapshot(
+        report,
+        simulator,
+        expectedEndTime
+    );
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    EXPECT_EQ(metrics.requestedQuantity, 1000);
+
+    expectQuantityConservation(metrics);
+}
+
+TEST(ShortfallIntegrationTest, TwapCapturesDeadlineQuotes) {
+    const StrategyExperimentConfig config{};
+
+    auto marketConfig = config.execution.market;
+    marketConfig.seed = 42;
+
+    MarketSimulator simulator{marketConfig};
+
+    const ParentOrder parent{
+        1,
+        Side::Buy,
+        10000
+    };
+
+    const double warmup =
+        config.execution.warmupSeconds;
+
+    const double duration =
+        config.execution.executionSeconds;
+
+    const double expectedEndTime =
+        simulator.currentTime() + warmup + duration;
+
+    const TwapExecutor executor{
+        TwapStrategy{
+            duration,
+            config.execution.twapSlices
+        }
+    };
+
+    const auto report =
+        executor.execute(
+            simulator,
+            parent,
+            warmup
+        );
+
+    EXPECT_EQ(
+        report.executions.size(),
+        config.execution.twapSlices
+    );
+
+    expectTerminalSnapshot(
+        report,
+        simulator,
+        expectedEndTime
+    );
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    EXPECT_EQ(metrics.requestedQuantity, 10000);
+
+    expectQuantityConservation(metrics);
+}
+
+TEST(ShortfallIntegrationTest, PovCapturesDeadlineQuotes) {
+    const StrategyExperimentConfig config{};
+
+    auto marketConfig = config.execution.market;
+    marketConfig.seed = 42;
+
+    MarketSimulator simulator{marketConfig};
+
+    const ParentOrder parent{
+        1,
+        Side::Buy,
+        10000
+    };
+
+    const double warmup =
+        config.execution.warmupSeconds;
+
+    const double duration =
+        config.execution.executionSeconds;
+
+    const double expectedEndTime =
+        simulator.currentTime() + warmup + duration;
+
+    const PovExecutor executor{
+        PovStrategy{config.participationBps},
+        duration,
+        config.povObservations
+    };
+
+    const auto report =
+        executor.execute(
+            simulator,
+            parent,
+            warmup
+        );
+
+    EXPECT_LE(
+        report.executions.size(),
+        config.povObservations
+    );
+
+    expectTerminalSnapshot(
+        report,
+        simulator,
+        expectedEndTime
+    );
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    EXPECT_EQ(metrics.requestedQuantity, 10000);
+
+    expectQuantityConservation(metrics);
+}
+
+TEST(ShortfallIntegrationTest, IncompletePovRetainsFinancialMeasurements) {
+    StrategyExperimentConfig config{};
+
+    config.participationBps = 1;
+
+    const StrategyExperiment experiment{config};
+
+    const auto result = experiment.run(42);
+
+    const auto& metrics = result.pov;
+
+    ASSERT_GT(metrics.unfilledQuantity, 0);
+
+    ASSERT_TRUE(metrics.arrivalMidpoint.has_value());
+    ASSERT_TRUE(metrics.terminalMidpoint.has_value());
+
+    ASSERT_TRUE(metrics.opportunityCostDollars.has_value());
+    ASSERT_TRUE(metrics.opportunityCostBps.has_value());
+
+    ASSERT_TRUE(
+        metrics.implementationShortfallDollars.has_value()
+    );
+
+    ASSERT_TRUE(
+        metrics.implementationShortfallBps.has_value()
+    );
+
+    const long double expectedOpportunityCost =
+        (
+            *metrics.terminalMidpoint -
+            *metrics.arrivalMidpoint
+        ) *
+        static_cast<long double>(
+            metrics.unfilledQuantity
+        );
+
+    EXPECT_NEAR(
+        *metrics.opportunityCostDollars,
+        expectedOpportunityCost,
+        1e-8L
+    );
+
+    const long double expectedShortfall =
+        metrics.executionCostDollars.value_or(0.0L) +
+        expectedOpportunityCost;
+
+    EXPECT_NEAR(
+        *metrics.implementationShortfallDollars,
+        expectedShortfall,
+        1e-8L
+    );
+
+    const long double benchmarkNotional =
+        *metrics.arrivalMidpoint *
+        static_cast<long double>(
+            metrics.requestedQuantity
+        );
+
+    EXPECT_NEAR(
+        *metrics.implementationShortfallBps,
+        expectedShortfall /
+            benchmarkNotional *
+            10000.0L,
+        1e-8L
+    );
+
+    EXPECT_FALSE(
+        result.immediateVsPov().bothFullyFilled()
+    );
+
+    EXPECT_FALSE(
+        result.immediateVsPov().savingsDollars().has_value()
+    );
+}
+
+TEST(ShortfallIntegrationTest, IncompleteSellUsesCorrectDirection) {
+    StrategyExperimentConfig config{};
+
+    config.execution.side = Side::Sell;
+    config.participationBps = 1;
+
+    const StrategyExperiment experiment{config};
+
+    const auto result = experiment.run(42);
+
+    const auto& metrics = result.pov;
+
+    ASSERT_GT(metrics.unfilledQuantity, 0);
+
+    ASSERT_TRUE(metrics.arrivalMidpoint.has_value());
+    ASSERT_TRUE(metrics.terminalMidpoint.has_value());
+
+    ASSERT_TRUE(metrics.opportunityCostDollars.has_value());
+
+    ASSERT_TRUE(
+        metrics.implementationShortfallDollars.has_value()
+    );
+
+    const long double expectedOpportunityCost =
+        (
+            *metrics.arrivalMidpoint -
+            *metrics.terminalMidpoint
+        ) *
+        static_cast<long double>(
+            metrics.unfilledQuantity
+        );
+
+    EXPECT_NEAR(
+        *metrics.opportunityCostDollars,
+        expectedOpportunityCost,
+        1e-8L
+    );
+
+    EXPECT_NEAR(
+        *metrics.implementationShortfallDollars,
+        metrics.executionCostDollars.value_or(0.0L) +
+            expectedOpportunityCost,
+        1e-8L
+    );
+
+    expectQuantityConservation(metrics);
+}
+
+TEST(ShortfallIntegrationTest, PreservesMatchedArrivalBenchmarks) {
+    StrategyExperimentConfig config{};
+
+    config.participationBps = 1;
+
+    const StrategyExperiment experiment{config};
+
+    const auto result = experiment.run(42);
+
+    ASSERT_TRUE(result.immediate.arrivalMidpoint.has_value());
+    ASSERT_TRUE(result.twap.arrivalMidpoint.has_value());
+    ASSERT_TRUE(result.pov.arrivalMidpoint.has_value());
+
+    EXPECT_EQ(
+        result.immediate.arrivalMidpoint,
+        result.twap.arrivalMidpoint
+    );
+
+    EXPECT_EQ(
+        result.immediate.arrivalMidpoint,
+        result.pov.arrivalMidpoint
+    );
+
+    EXPECT_EQ(
+        result.immediate.requestedQuantity,
+        result.twap.requestedQuantity
+    );
+
+    EXPECT_EQ(
+        result.immediate.requestedQuantity,
+        result.pov.requestedQuantity
+    );
+
+    EXPECT_TRUE(
+        result.immediate.implementationShortfallBps.has_value()
+    );
+
+    EXPECT_TRUE(
+        result.twap.implementationShortfallBps.has_value()
+    );
+
+    EXPECT_TRUE(
+        result.pov.implementationShortfallBps.has_value()
+    );
+}
+
+TEST(ShortfallIntegrationTest, ReproducesIncompleteExecutionShortfall) {
+    StrategyExperimentConfig config{};
+
+    config.participationBps = 1;
+
+    const StrategyExperiment experiment{config};
+
+    const auto first = experiment.run(42);
+    const auto second = experiment.run(42);
+
+    ASSERT_GT(first.pov.unfilledQuantity, 0);
+    ASSERT_GT(second.pov.unfilledQuantity, 0);
+
+    ASSERT_TRUE(
+        first.pov.implementationShortfallDollars.has_value()
+    );
+
+    ASSERT_TRUE(
+        second.pov.implementationShortfallDollars.has_value()
+    );
+
+    expectEqualMetrics(
+        first.immediate,
+        second.immediate
+    );
+
+    expectEqualMetrics(
+        first.twap,
+        second.twap
+    );
+
+    expectEqualMetrics(
+        first.pov,
+        second.pov
     );
 }
 
