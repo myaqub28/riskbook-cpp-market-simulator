@@ -867,10 +867,20 @@ are available in the
 ### 12.5 Validate experimental observations
 
 ```bash
-python scripts/validate_strategy_experiments.py
-python scripts/validate_strategy_participation.py
-python scripts/validate_participation_boundary.py
+python scripts/validate_strategy_experiments.py \
+    data/experiments/strategy_baseline.csv
+
+python scripts/validate_strategy_participation.py \
+    data/experiments/strategy_participation.csv \
+    data/experiments/strategy_baseline.csv
+
+python scripts/validate_participation_boundary.py \
+    data/experiments/strategy_participation_boundary.csv \
+    data/experiments/strategy_participation.csv \
+    data/experiments/strategy_baseline.csv
+
 python scripts/validate_strategy_order_size.py
+
 python scripts/validate_strategy_market_activity.py
 ```
 
@@ -885,10 +895,23 @@ previous experimental datasets.
 ### 12.6 Generate statistical summaries
 
 ```bash
-python scripts/analyze_strategy_experiments.py
-python scripts/analyze_strategy_participation.py
-python scripts/analyze_participation_boundary.py
+python scripts/analyze_strategy_experiments.py \
+    data/experiments/strategy_baseline.csv \
+    data/experiments/analysis
+
+python scripts/analyze_strategy_participation.py \
+    data/experiments/strategy_participation.csv \
+    data/experiments/strategy_baseline.csv \
+    data/experiments/participation_analysis
+
+python scripts/analyze_participation_boundary.py \
+    data/experiments/strategy_participation_boundary.csv \
+    data/experiments/strategy_participation.csv \
+    data/experiments/strategy_baseline.csv \
+    data/experiments/boundary_analysis
+
 python scripts/analyze_strategy_order_size.py
+
 python scripts/analyze_strategy_market_activity.py
 ```
 
