@@ -68,6 +68,25 @@ buildConfigurations(std::string_view mode) {
         return configurations;
     }
 
+    if (mode == "boundary") {
+        std::vector<riskbook::StrategyExperimentConfig>
+            configurations;
+
+        configurations.reserve(16);
+
+        for (std::int32_t rate = 600;
+             rate <= 750;
+             rate += 10) {
+            auto config = baselineConfig();
+
+            config.participationBps = rate;
+
+            configurations.push_back(config);
+        }
+
+        return configurations;
+    }
+
     throw std::invalid_argument(
         "Unknown experiment mode"
     );
@@ -201,7 +220,7 @@ int main(int argc, char* argv[]) {
         if (argc != 2 && argc != 3) {
             std::cerr
                 << "Usage: riskbook_strategy_experiments "
-                << "<output.csv> [baseline|participation]\n";
+                << "<output.csv> [baseline|participation|boundary]\n";
 
             return 1;
         }

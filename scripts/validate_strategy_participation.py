@@ -43,7 +43,10 @@ EXPECTED_ROWS = (
 )
 
 
-def read_participation_dataset(path):
+def read_participation_dataset(
+    path,
+    expected_rows=EXPECTED_ROWS,
+):
     with path.open(
         "r",
         encoding="utf-8",
@@ -59,9 +62,9 @@ def read_participation_dataset(path):
         rows = list(reader)
 
     require(
-        len(rows) == EXPECTED_ROWS,
+        len(rows) == expected_rows,
         (
-            f"Expected {EXPECTED_ROWS} observations, "
+            f"Expected {expected_rows} observations, "
             f"received {len(rows)}"
         ),
     )
@@ -69,11 +72,14 @@ def read_participation_dataset(path):
     return rows
 
 
-def validate_experiment_configuration(row):
+def validate_experiment_configuration(
+    row,
+    expected_rates=EXPECTED_RATES,
+):
     rate = int(row["participation_bps"])
 
     require(
-        rate in EXPECTED_RATES,
+        rate in expected_rates,
         f"Unexpected participation target {rate}",
     )
 
@@ -86,7 +92,10 @@ def validate_experiment_configuration(row):
     validate_configuration(baseline_configuration)
 
 
-def validate_observations(rows):
+def validate_observations(
+    rows,
+    expected_rates=EXPECTED_RATES,
+):
     groups = defaultdict(lambda: defaultdict(dict))
 
     for line_number, row in enumerate(rows, start=2):
@@ -118,7 +127,10 @@ def validate_observations(rows):
                 ),
             )
 
-            validate_experiment_configuration(row)
+            validate_experiment_configuration(
+                row,
+                expected_rates,
+            )
             validate_quantities(row)
             validate_execution_counts(row)
             validate_financial_metrics(row)
@@ -134,9 +146,12 @@ def validate_observations(rows):
     return groups
 
 
-def validate_matched_groups(groups):
+def validate_matched_groups(
+    groups,
+    expected_rates=EXPECTED_RATES,
+):
     require(
-        set(groups) == set(EXPECTED_RATES),
+        set(groups) == set(expected_rates),
         "Missing or unexpected participation configurations",
     )
 
@@ -172,8 +187,11 @@ def validate_matched_groups(groups):
             )
 
 
-def validate_control_strategies(groups):
-    baseline = groups[BASELINE_RATE]
+def validate_control_strategies(
+    groups,
+    reference_rate=BASELINE_RATE,
+):
+    baseline = groups[reference_rate]
 
     for rate, experiments in groups.items():
         for seed, strategies in experiments.items():
