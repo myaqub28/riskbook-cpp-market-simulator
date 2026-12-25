@@ -2,6 +2,7 @@
 #include "riskbook/StrategyComparison.hpp"
 #include "riskbook/StrategyExperiment.hpp"
 
+#include <array>
 #include <cstdint>
 #include <exception>
 #include <fstream>
@@ -111,6 +112,50 @@ buildConfigurations(std::string_view mode) {
             config.execution.parentQuantity = quantity;
 
             configurations.push_back(config);
+        }
+
+        return configurations;
+    }
+
+    if (mode == "market-activity") {
+        constexpr std::array<double, 5> arrivalRates{
+            10.0,
+            25.0,
+            50.0,
+            100.0,
+            200.0
+        };
+
+        constexpr std::array<double, 5> executionDurations{
+            15.0,
+            30.0,
+            60.0,
+            120.0,
+            240.0
+        };
+
+        std::vector<riskbook::StrategyExperimentConfig>
+            configurations;
+
+        configurations.reserve(
+            arrivalRates.size() * executionDurations.size()
+        );
+
+        for (const double arrivalRate : arrivalRates) {
+            for (
+                const double executionDuration :
+                executionDurations
+            ) {
+                auto config = baselineConfig();
+
+                config.execution.market.arrivalRate =
+                    arrivalRate;
+
+                config.execution.executionSeconds =
+                    executionDuration;
+
+                configurations.push_back(config);
+            }
         }
 
         return configurations;
@@ -250,7 +295,8 @@ int main(int argc, char* argv[]) {
             std::cerr
                 << "Usage: riskbook_strategy_experiments "
                 << "<output.csv> "
-                << "[baseline|participation|boundary|order-size]\n";
+                << "[baseline|participation|boundary|"
+                << "order-size|market-activity]\n";
 
             return 1;
         }
@@ -318,6 +364,12 @@ int main(int argc, char* argv[]) {
                 << "\nParent quantity: "
                 << config.execution.parentQuantity
                 << '\n'
+                << "Arrival rate: "
+                << config.execution.market.arrivalRate
+                << " events/second\n"
+                << "Execution duration: "
+                << config.execution.executionSeconds
+                << " seconds\n"
                 << "Participation target: "
                 << config.participationBps / 100.0
                 << "%\n";
