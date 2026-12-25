@@ -6,43 +6,187 @@
 ![Build](https://img.shields.io/badge/Build-CMake-064F8C)
 ![Testing](https://img.shields.io/badge/Testing-GoogleTest-4285F4)
 
-**A C++20 market microstructure simulator for studying order
-matching, liquidity, algorithmic execution, and transaction costs.**
+**A C++20 market microstructure simulator for investigating
+order matching, liquidity, algorithmic execution, and
+transaction costs.**
 
 RiskBook implements a single-asset continuous limit order book
 with price-time priority, stochastic market events, partial
-executions, and indexed order cancellation.
+execution, and indexed order cancellation.
 
-The project combines C++ systems engineering with computational
-finance experiments. Python scripts independently validate
-experimental datasets, calculate statistical estimates, and
-generate research visualizations.
+The simulator supports three execution strategies:
+
+- Immediate market execution
+- Time-Weighted Average Price (TWAP)
+- Percentage-of-Volume (POV)
+
+A reproducible quantitative research pipeline combines C++ market
+simulation with Python-based dataset validation, statistical
+inference, and financial visualization.
+
+The project investigates how execution scheduling, market
+activity, participation constraints, and parent order size affect
+transaction costs and execution completeness.
 
 ## Project Highlights
 
 | Metric | Result |
 |---|---:|
-| Automated tests | 283 |
-| GoogleTest suites | 13 |
+| Automated tests | 431 |
+| C++ GoogleTest tests | 359 |
+| GoogleTest suites | 17 |
+| Python regression tests | 72 |
+| Execution strategies | 3 |
 | Largest performance benchmark | 1,000,000 events |
 | Measured speedup at one million events | 59.78× |
 | Median runtime reduction at one million events | 98.33% |
-| Execution strategy simulations | 7,000 |
-| Paired execution experiments | 3,500 |
+| Original paired execution simulations | 7,000 |
+| Three-strategy research observations | 18,000 |
+| Three-strategy experimental configurations | 60 |
+| Matched seeds per configuration | 100 |
 | Bootstrap resamples | 10,000 |
+| Research figures | 66 |
 
 Performance measurements were collected on a single hardware
 configuration. Execution research uses synthetic market data
 and controlled simulation assumptions.
 
+Experimental totals include repeated configurations and reused
+simulation seeds across complementary research studies.
+
 ## Technical Reports
 
 | Report | Focus |
 |---|---|
-| [Order Cancellation Optimization](docs/cancellation-optimization.md) | Profiling, data structures, algorithmic complexity, and performance benchmarks |
-| [Execution Strategy Analysis](docs/execution-strategy-analysis.md) | TWAP execution, transaction costs, statistical inference, and liquidity sensitivity |
+| [Order Cancellation Optimization](docs/cancellation-optimization.md) | Profiling, indexed cancellation, algorithmic complexity, and performance benchmarking |
+| [Execution Strategy Analysis](docs/execution-strategy-analysis.md) | Immediate and TWAP execution, transaction costs, statistical inference, and liquidity sensitivity |
+| [POV Execution Research](docs/pov-execution-research.md) | Volume participation, execution capacity, completion boundaries, and three-strategy sensitivity analysis |
 
-## Execution Strategy Research
+## Three-Strategy Execution Research
+
+RiskBook evaluates Immediate, TWAP, and POV execution across
+five experimental studies containing 18,000 strategy observations.
+
+Each configuration uses 100 matched simulation seeds to
+investigate execution cost, fill rate, completion probability,
+and liquidity constraints.
+
+### Baseline comparison
+
+The baseline experiment evaluates a 10,000-share buy order
+over a 120-second execution horizon with a background arrival
+rate of 100 events per second.
+
+![Three-strategy execution comparison](docs/figures/strategy_analysis_overview.png)
+
+| Strategy | Mean execution cost | Mean cost (bps) | Completion |
+|---|---:|---:|---:|
+| Immediate | $531.18 | 5.31 | 100% |
+| TWAP | $372.13 | 3.72 | 100% |
+| POV | $404.49 | 4.04 | 100% |
+
+TWAP achieved the lowest mean execution cost in the baseline
+experiment.
+
+POV reduced mean execution cost by approximately $126.69
+relative to Immediate execution under the baseline conditions.
+
+### Participation constraints
+
+POV execution adapts cumulative order submission to observed
+external trading volume.
+
+For parent quantity $Q$, participation fraction $p$, and
+cumulative external volume $V_t$, the cumulative target is
+
+$$
+C_t = \min(Q,\lfloor pV_t \rfloor)
+$$
+
+The participation boundary experiment evaluates 16 targets
+between 6.0% and 7.5%.
+
+![POV participation boundary analysis](docs/figures/boundary_analysis_overview.png)
+
+| Target participation | Observed completion |
+|---:|---:|
+| 6.0% | 0% |
+| 6.3% | 23% |
+| 6.4% | 49% |
+| 6.5% | 72% |
+| 6.6% | 93% |
+| 6.7% | 98% |
+| 6.8% | 100% |
+
+The lowest tested participation target achieving full observed
+completion was 6.8%.
+
+Realized external trading volume correctly classified completion
+across all 1,600 POV observations in the boundary experiment.
+
+### Order size sensitivity
+
+The order size study evaluates nine parent quantities between
+100 and 50,000 shares.
+
+![Order size sensitivity](docs/figures/strategy_order_size_overview.png)
+
+Key findings include:
+
+- 2,500 shares was the first tested quantity where the 95%
+  confidence interval for mean Immediate minus POV execution
+  cost was entirely above zero.
+- TWAP completed every tested parent quantity.
+- At 25,000 shares, Immediate execution completed 91% of
+  parent orders.
+- At 50,000 shares, POV left approximately 34,365 shares
+  unfilled on average under the 10% participation constraint.
+
+### Market activity sensitivity
+
+A two-dimensional parameter sweep evaluates five background
+arrival rates and five execution durations.
+
+![Market activity sensitivity](docs/figures/strategy_market_activity_overview.png)
+
+| Strategy | Completed orders | Completion rate |
+|---|---:|---:|
+| Immediate | 1,500 / 2,500 | 60.00% |
+| TWAP | 2,065 / 2,500 | 82.60% |
+| POV | 600 / 2,500 | 24.00% |
+
+POV reached its calculated executable capacity in all 2,500
+market activity observations.
+
+TWAP achieved lower execution costs than Immediate execution
+in all 1,500 jointly completed comparisons.
+
+### Statistical methodology
+
+The research pipeline includes:
+
+- Matched-seed simulation experiments.
+- Independent CSV dataset validation.
+- Paired execution cost comparisons.
+- Student's t confidence intervals.
+- Wilson confidence intervals.
+- Bootstrap confidence intervals with 10,000 resamples.
+- Exact binomial sign tests.
+- Participation capacity diagnostics.
+- Deterministic reproduction checks.
+
+Execution costs are conditional on full completion. Fill rates,
+completion probabilities, and unfilled quantities include all
+applicable observations.
+
+Results describe the simulated environment and remain subject
+to its market assumptions.
+
+[Read the complete three-strategy research report](docs/pov-execution-research.md)
+
+[Reproduce the experiments](docs/pov-execution-research.md#12-reproducibility)
+
+## Original Immediate and TWAP Research
 
 RiskBook compares immediate market execution with a
 time-weighted average price (TWAP) execution schedule
@@ -195,6 +339,14 @@ workload characteristics, and resting order populations.
 - Parent and child order representation
 - Immediate market execution
 - Time-weighted average price (TWAP) scheduling
+- Percentage-of-volume (POV) scheduling
+- Integer-safe participation target calculations
+- Cumulative volume-based execution targets
+- External traded volume accounting
+- Participation-constrained child order sizing
+- Retry handling for outstanding POV target quantities
+- Realized external participation measurement
+- Matched three-strategy execution experiments
 - Integer-preserving order quantity distribution
 - Configurable execution duration and slice count
 - Scheduled market order submission
@@ -231,7 +383,11 @@ workload characteristics, and resting order populations.
 - Unfilled market order volume
 - Runtime accounting consistency checks
 - Processing throughput measurements
-- 283 automated GoogleTest tests
+- 359 automated C++ tests across 17 GoogleTest suites
+- 72 Python research regression tests
+- Experimental dataset corruption detection
+- Execution capacity and participation validation
+- Deterministic statistical reproduction checks
 - Debug and Release build verification
 - AddressSanitizer and UndefinedBehaviorSanitizer verification
 - GitHub Actions continuous integration
@@ -343,6 +499,40 @@ results above aggregate observations across 100 baseline seeds.
 | `riskbook_order_size_sensitivity` | Order quantity sensitivity |
 | `riskbook_market_activity` | Market activity and duration sensitivity |
 
+### Three-Strategy Execution Experiments
+
+The strategy experiment executable supports five experimental
+modes for comparing Immediate, TWAP, and POV execution.
+
+| Mode | Purpose |
+|---|---|
+| `baseline` | Baseline execution comparison |
+| `participation` | POV participation sensitivity |
+| `boundary` | Fine-grained completion boundary analysis |
+| `order-size` | Parent order quantity sensitivity |
+| `market-activity` | Arrival rate and execution duration sensitivity |
+
+Generate a baseline experiment in the build directory.
+
+```bash
+./build-release/riskbook_strategy_experiments \
+    build-release/strategy_baseline.csv \
+    baseline
+```
+
+Generate the market activity sensitivity experiment.
+
+```bash
+./build-release/riskbook_strategy_experiments \
+    build-release/strategy_market_activity.csv \
+    market-activity
+```
+
+The executable accepts an output CSV path followed by an
+optional experiment mode. The default mode is `baseline`.
+
+[Complete experimental methodology and reproduction instructions](docs/pov-execution-research.md)
+
 ## Example Simulation
 
 The following results were obtained using one million events and
@@ -368,6 +558,16 @@ random seed 42.
 All implemented runtime accounting checks passed.
 
 ## Reproducing the Execution Research
+
+### Three-Strategy Research
+
+The Immediate, TWAP, and POV research pipeline includes
+experimental dataset generation, independent validation,
+statistical analysis, regression testing, and visualization.
+
+[Complete reproduction instructions](docs/pov-execution-research.md#12-reproducibility)
+
+### Original Execution Research
 
 Run all commands from the repository root after compiling
 the Release build.
@@ -430,7 +630,8 @@ python scripts/plot_market_activity.py
 | [Market activity observations](data/experiments/market_activity_observations.csv) | 2,500 paired observations |
 | [Market activity summary](data/experiments/market_activity_summary.csv) | 25 market configurations |
 
-The complete workflow includes 7,000 strategy simulations.
+The original paired execution workflow includes 7,000
+strategy simulations.
 Repeated baseline configurations are used to check consistency
 across experiments.
 
@@ -484,11 +685,14 @@ Cancellation events select uniformly among eligible active orders.
 | `ScheduledOrder` | Child order quantity and submission time |
 | `TwapStrategy` | Time-based scheduling and quantity allocation |
 | `TwapExecutor` | Scheduled execution against a simulated market |
+| `PovStrategy` | Integer-safe cumulative participation targets |
+| `PovExecutor` | Volume-driven child order submission and execution tracking |
 | `StrategyExecution` | Individual strategy execution information |
 | `ExecutionReport` | Parent execution results and arrival prices |
 | `ExecutionMetrics` | Execution costs, average prices, and fill calculations |
 | `ExecutionComparison` | Paired strategy comparisons and savings |
 | `ExecutionExperiment` | Reproducible execution experiment orchestration |
+| `StrategyExperiment` | Matched Immediate, TWAP, and POV simulation experiments |
 
 ### Execution Research Pipeline
 
@@ -498,26 +702,41 @@ flowchart TD
     B --> C[Market simulator]
     C --> D[Limit order book]
 
-    E[Parent order] --> F[Execution schedule]
-    F --> G[Immediate execution]
-    F --> H[TWAP execution]
+    E[Parent order] --> F[Execution strategy]
 
-    G --> I[Strategy executor]
+    F --> G[Immediate execution]
+    F --> H[TWAP scheduling]
+    F --> Q[POV participation]
+
+    G --> I[Strategy execution]
     H --> I
+    Q --> I
+
     I --> C
+    D --> R[External traded volume]
+    R --> Q
 
     D --> J[Execution reports]
     J --> K[Execution metrics]
-    K --> L[Paired experiment results]
+    K --> L[Matched experiment results]
     L --> M[CSV datasets]
 
-    M --> N[Python validation]
-    M --> O[Statistical analysis]
-    M --> P[Research visualizations]
+    M --> N[Independent validation]
+    N --> O[Statistical analysis]
+    O --> P[Research visualizations]
 ```
 
-Each paired experiment creates separate market simulator
+Each matched experiment creates separate market simulator
 instances using the same initial configuration and random seed.
+
+Immediate execution submits the parent order at arrival.
+TWAP distributes execution across predetermined intervals.
+POV adapts cumulative execution targets to observed external
+trading volume.
+
+The Python research pipeline validates experimental observations,
+calculates execution statistics, and generates reproducible
+visualizations.
 
 ## Design Decisions
 
@@ -603,6 +822,11 @@ Run individual test suites:
 
 ### Test Coverage
 
+RiskBook contains 431 automated tests across the C++ simulation
+engine and Python research infrastructure.
+
+#### C++ test suites
+
 | Test suite | Tests |
 |---|---:|
 | Order | 11 |
@@ -614,20 +838,44 @@ Run individual test suites:
 | ActiveOrderPool | 15 |
 | MarketSimulator | 40 |
 | TwapStrategy | 20 |
+| PovStrategy | 22 |
+| PovExecutor | 18 |
+| ParticipationAccounting | 8 |
 | TwapExecutor | 14 |
-| ExecutionMetrics | 18 |
+| ExecutionMetrics | 26 |
 | ExecutionComparison | 14 |
 | ExecutionExperiment | 9 |
-| **Total** | **283** |
+| StrategyExperiment | 20 |
+| **Total** | **359** |
 
-The test suite covers order validation, FIFO priority,
-partial fills, multi-level matching, cancellation,
+The C++ test suite covers order validation, FIFO priority,
+partial fills, multi-level matching, indexed cancellation,
 iterator lifetime, arithmetic boundaries, simulation
-reproducibility, TWAP scheduling, execution accounting,
-and transaction cost calculations.
+reproducibility, TWAP scheduling, POV participation constraints,
+execution accounting, and transaction cost calculations.
 
-All 283 tests passed locally under Debug, Release,
-and sanitizer-enabled configurations.
+#### Python regression tests
+
+| Test category | Tests |
+|---|---:|
+| Market activity dataset validation | 32 |
+| Market activity statistical analysis | 40 |
+| **Total** | **72** |
+
+The Python regression suite verifies experimental consistency,
+deliberately corrupted datasets, matched observations,
+participation capacity, statistical calculations, and CSV
+exports.
+
+Run the Python regression tests from an activated research
+environment.
+
+```bash
+python -m unittest discover \
+    -s scripts \
+    -p "test_*market_activity.py" \
+    -v
+```
 
 ### Continuous Integration
 
@@ -708,9 +956,10 @@ Detailed methodological limitations are discussed in the
 
 ### Execution and Transaction Costs
 
-- Participation-of-volume (POV) execution
 - Full implementation shortfall analysis
 - Opportunity cost of incomplete execution
+- Terminal benchmark valuation
+- Execution timing and completion time diagnostics
 - Adaptive execution strategies
 
 ### Portfolio Accounting and Risk
