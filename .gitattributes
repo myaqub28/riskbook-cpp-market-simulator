@@ -1,0 +1,2 @@
+# Matplotlib-generated SVG paths may contain trailing whitespace.
+docs/figures/*.svg whitespace=-blank-at-eol
