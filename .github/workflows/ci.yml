@@ -14,7 +14,7 @@ jobs:
   build-and-test:
     name: Build and Test
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
@@ -23,7 +23,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ libgtest-dev
+          sudo apt-get install -y cmake ninja-build g++ libgtest-dev python3
 
       - name: Configure CMake
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
@@ -37,3 +37,31 @@ jobs:
       - name: Run simulator
         run: ./build/riskbook
 
+      - name: Prepare experiment validation directory
+        run: |
+          mkdir -p build-ci-validation/scripts
+          mkdir -p build-ci-validation/data/experiments
+          cp scripts/validate_execution_results.py build-ci-validation/scripts/
+          cp scripts/validate_order_size_sensitivity.py build-ci-validation/scripts/
+          cp scripts/validate_market_activity.py build-ci-validation/scripts/
+
+      - name: Generate execution comparison dataset
+        working-directory: build-ci-validation
+        run: ../build/riskbook_experiments
+
+      - name: Generate order size sensitivity dataset
+        working-directory: build-ci-validation
+        run: ../build/riskbook_order_size_sensitivity
+
+      - name: Generate market activity dataset
+        working-directory: build-ci-validation
+        run: ../build/riskbook_market_activity
+
+      - name: Validate execution comparison results
+        run: python3 -S build-ci-validation/scripts/validate_execution_results.py
+
+      - name: Validate order size sensitivity results
+        run: python3 -S build-ci-validation/scripts/validate_order_size_sensitivity.py
+
+      - name: Validate market activity results
+        run: python3 -S build-ci-validation/scripts/validate_market_activity.py
