@@ -87,6 +87,35 @@ buildConfigurations(std::string_view mode) {
         return configurations;
     }
 
+    if (mode == "order-size") {
+        constexpr riskbook::Quantity parentQuantities[] = {
+            100,
+            250,
+            500,
+            1000,
+            2500,
+            5000,
+            10000,
+            25000,
+            50000
+        };
+
+        std::vector<riskbook::StrategyExperimentConfig>
+            configurations;
+
+        configurations.reserve(9);
+
+        for (const auto quantity : parentQuantities) {
+            auto config = baselineConfig();
+
+            config.execution.parentQuantity = quantity;
+
+            configurations.push_back(config);
+        }
+
+        return configurations;
+    }
+
     throw std::invalid_argument(
         "Unknown experiment mode"
     );
@@ -220,7 +249,8 @@ int main(int argc, char* argv[]) {
         if (argc != 2 && argc != 3) {
             std::cerr
                 << "Usage: riskbook_strategy_experiments "
-                << "<output.csv> [baseline|participation|boundary]\n";
+                << "<output.csv> "
+                << "[baseline|participation|boundary|order-size]\n";
 
             return 1;
         }
@@ -285,7 +315,10 @@ int main(int argc, char* argv[]) {
             std::uint64_t configurationCompleted = 0;
 
             std::cout
-                << "\nParticipation target: "
+                << "\nParent quantity: "
+                << config.execution.parentQuantity
+                << '\n'
+                << "Participation target: "
                 << config.participationBps / 100.0
                 << "%\n";
 
