@@ -33,6 +33,7 @@ add_library(riskbook_core STATIC
     src/MarketSimulator.cpp
     src/TwapStrategy.cpp
     src/PovStrategy.cpp
+    src/PovExecutor.cpp
     src/TwapExecutor.cpp
     src/ExecutionMetrics.cpp
     src/ExecutionExperiment.cpp
@@ -97,6 +98,7 @@ if(BUILD_TESTING)
         tests/MarketSimulatorTests.cpp
         tests/TwapStrategyTests.cpp
         tests/PovStrategyTests.cpp
+        tests/PovExecutorTests.cpp
         tests/TwapExecutorTests.cpp
         tests/ExecutionMetricsTests.cpp
         tests/ExecutionComparisonTests.cpp

@@ -8,6 +8,11 @@
 
 namespace riskbook {
 
+enum class SubmissionPolicy {
+    FixedSchedule,
+    RetryUnfilled
+};
+
 struct ExecutionReport {
     ParentOrder parent;
 
@@ -18,6 +23,9 @@ struct ExecutionReport {
     std::optional<Price> arrivalAsk{};
 
     std::vector<StrategyExecution> executions;
+    SubmissionPolicy submissionPolicy{
+        SubmissionPolicy::FixedSchedule
+    };
 };
 
 } // namespace riskbook

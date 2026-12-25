@@ -39,14 +39,27 @@ ExecutionMetrics ExecutionMetrics::calculate(
             );
         }
 
-        if (child.quantity >
-            metrics.requestedQuantity - scheduledQuantity) {
+        const Quantity remaining =
+            metrics.requestedQuantity -
+            metrics.executedQuantity;
+
+        if (child.quantity > remaining) {
             throw std::invalid_argument(
-                "Scheduled quantity exceeds parent quantity"
+                "Child quantity exceeds remaining parent quantity"
             );
         }
 
-        scheduledQuantity += child.quantity;
+        if (report.submissionPolicy ==
+            SubmissionPolicy::FixedSchedule) {
+            if (child.quantity >
+                metrics.requestedQuantity - scheduledQuantity) {
+                throw std::invalid_argument(
+                    "Scheduled quantity exceeds parent quantity"
+                );
+            }
+
+            scheduledQuantity += child.quantity;
+        }
 
         const Quantity executed =
             execution.executedQuantity();
