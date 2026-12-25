@@ -32,9 +32,12 @@ add_library(riskbook_core STATIC
     src/ActiveOrderPool.cpp
     src/MarketSimulator.cpp
     src/TwapStrategy.cpp
+    src/PovStrategy.cpp
+    src/PovExecutor.cpp
     src/TwapExecutor.cpp
     src/ExecutionMetrics.cpp
     src/ExecutionExperiment.cpp
+    src/StrategyExperiment.cpp
 )
 
 target_include_directories(riskbook_core PUBLIC
@@ -63,6 +66,15 @@ riskbook_add_application(
 riskbook_add_application(
     riskbook_compare
     app/compare_execution.cpp
+)
+
+riskbook_add_application(
+    riskbook_compare_strategies
+    app/compare_strategies.cpp
+)
+riskbook_add_application(
+    riskbook_strategy_experiments
+    app/run_strategy_experiments.cpp
 )
 
 riskbook_add_application(
@@ -95,10 +107,14 @@ if(BUILD_TESTING)
         tests/ActiveOrderPoolTests.cpp
         tests/MarketSimulatorTests.cpp
         tests/TwapStrategyTests.cpp
+        tests/PovStrategyTests.cpp
+        tests/PovExecutorTests.cpp
+        tests/ParticipationAccountingTests.cpp
         tests/TwapExecutorTests.cpp
         tests/ExecutionMetricsTests.cpp
         tests/ExecutionComparisonTests.cpp
         tests/ExecutionExperimentTests.cpp
+        tests/StrategyExperimentTests.cpp
     )
 
     target_link_libraries(riskbook_tests PRIVATE

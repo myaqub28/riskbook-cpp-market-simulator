@@ -337,5 +337,155 @@ TEST(ExecutionMetricsTest, CalculatesCostOnExecutedSharesOnly) {
     EXPECT_DOUBLE_EQ(metrics.fillRate, 0.5);
 }
 
+TEST(ExecutionMetricsTest, CalculatesRealizedParticipation) {
+    auto report = makeReport(Side::Buy, 1000);
+
+    report.externalTradedVolume = 10000;
+
+    addExecution(report, 1000, 1000, 10000);
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    ASSERT_TRUE(metrics.externalTradedVolume.has_value());
+    EXPECT_EQ(*metrics.externalTradedVolume, 10000);
+
+    ASSERT_TRUE(
+        metrics.realizedParticipationRate.has_value()
+    );
+
+    EXPECT_NEAR(
+        *metrics.realizedParticipationRate,
+        0.10L,
+        1e-12L
+    );
+}
+
+TEST(ExecutionMetricsTest, UsesActualFillsForParticipation) {
+    auto report = makeReport(Side::Buy, 1000);
+
+    report.externalTradedVolume = 10000;
+
+    addExecution(report, 1000, 500, 10000);
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    ASSERT_TRUE(
+        metrics.realizedParticipationRate.has_value()
+    );
+
+    EXPECT_NEAR(
+        *metrics.realizedParticipationRate,
+        0.05L,
+        1e-12L
+    );
+}
+
+TEST(ExecutionMetricsTest, CalculatesZeroParticipation) {
+    auto report = makeReport(Side::Buy, 1000);
+
+    report.externalTradedVolume = 10000;
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    ASSERT_TRUE(
+        metrics.realizedParticipationRate.has_value()
+    );
+
+    EXPECT_EQ(
+        *metrics.realizedParticipationRate,
+        0.0L
+    );
+}
+
+TEST(ExecutionMetricsTest, MissingVolumeLeavesParticipationUnavailable) {
+    auto report = makeReport(Side::Buy, 1000);
+
+    addExecution(report, 1000, 1000, 10000);
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    EXPECT_FALSE(metrics.externalTradedVolume.has_value());
+
+    EXPECT_FALSE(
+        metrics.realizedParticipationRate.has_value()
+    );
+}
+
+TEST(ExecutionMetricsTest, ZeroVolumeLeavesParticipationUnavailable) {
+    auto report = makeReport(Side::Buy, 1000);
+
+    report.externalTradedVolume = 0;
+
+    addExecution(report, 1000, 1000, 10000);
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    ASSERT_TRUE(metrics.externalTradedVolume.has_value());
+    EXPECT_EQ(*metrics.externalTradedVolume, 0);
+
+    EXPECT_FALSE(
+        metrics.realizedParticipationRate.has_value()
+    );
+}
+
+TEST(ExecutionMetricsTest, RejectsNegativeExternalVolume) {
+    auto report = makeReport(Side::Buy, 1000);
+
+    report.externalTradedVolume = -1;
+
+    EXPECT_THROW(
+        static_cast<void>(
+            ExecutionMetrics::calculate(report)
+        ),
+        std::invalid_argument
+    );
+}
+
+TEST(ExecutionMetricsTest, SupportsParticipationAboveOne) {
+    auto report = makeReport(Side::Buy, 2000);
+
+    report.externalTradedVolume = 1000;
+
+    addExecution(report, 2000, 2000, 10000);
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    ASSERT_TRUE(
+        metrics.realizedParticipationRate.has_value()
+    );
+
+    EXPECT_EQ(
+        *metrics.realizedParticipationRate,
+        2.0L
+    );
+}
+
+TEST(ExecutionMetricsTest, CalculatesSellParticipation) {
+    auto report = makeReport(Side::Sell, 1000);
+
+    report.externalTradedVolume = 4000;
+
+    addExecution(report, 1000, 1000, 10000);
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    ASSERT_TRUE(
+        metrics.realizedParticipationRate.has_value()
+    );
+
+    EXPECT_NEAR(
+        *metrics.realizedParticipationRate,
+        0.25L,
+        1e-12L
+    );
+}
+
 } // namespace
 } // namespace riskbook

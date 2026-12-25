@@ -22,6 +22,9 @@ struct ExecutionMetrics {
     std::optional<long double> executionCostDollars{};
     std::optional<long double> executionCostBps{};
 
+    std::optional<Quantity> externalTradedVolume{};
+    std::optional<long double> realizedParticipationRate{};
+
     [[nodiscard]] static ExecutionMetrics calculate(
         const ExecutionReport& report
     );

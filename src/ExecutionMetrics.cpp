@@ -39,14 +39,27 @@ ExecutionMetrics ExecutionMetrics::calculate(
             );
         }
 
-        if (child.quantity >
-            metrics.requestedQuantity - scheduledQuantity) {
+        const Quantity remaining =
+            metrics.requestedQuantity -
+            metrics.executedQuantity;
+
+        if (child.quantity > remaining) {
             throw std::invalid_argument(
-                "Scheduled quantity exceeds parent quantity"
+                "Child quantity exceeds remaining parent quantity"
             );
         }
 
-        scheduledQuantity += child.quantity;
+        if (report.submissionPolicy ==
+            SubmissionPolicy::FixedSchedule) {
+            if (child.quantity >
+                metrics.requestedQuantity - scheduledQuantity) {
+                throw std::invalid_argument(
+                    "Scheduled quantity exceeds parent quantity"
+                );
+            }
+
+            scheduledQuantity += child.quantity;
+        }
 
         const Quantity executed =
             execution.executedQuantity();
@@ -85,6 +98,28 @@ ExecutionMetrics ExecutionMetrics::calculate(
     metrics.fillRate =
         static_cast<double>(metrics.executedQuantity) /
         static_cast<double>(metrics.requestedQuantity);
+    if (report.externalTradedVolume.has_value()) {
+        const Quantity externalVolume =
+            *report.externalTradedVolume;
+
+        if (externalVolume < 0) {
+            throw std::invalid_argument(
+                "External traded volume cannot be negative"
+            );
+        }
+
+        metrics.externalTradedVolume = externalVolume;
+
+        if (externalVolume > 0) {
+            metrics.realizedParticipationRate =
+                static_cast<long double>(
+                    metrics.executedQuantity
+                ) /
+                static_cast<long double>(
+                    externalVolume
+                );
+        }
+    }
 
     if (metrics.executedQuantity > 0) {
         metrics.averageExecutionPrice =
