@@ -1,0 +1,252 @@
+#include "riskbook/ExecutionMetrics.hpp"
+#include "riskbook/StrategyComparison.hpp"
+#include "riskbook/StrategyExperiment.hpp"
+
+#include <cstdint>
+#include <exception>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <limits>
+#include <locale>
+#include <optional>
+#include <ostream>
+#include <stdexcept>
+#include <string_view>
+
+namespace {
+
+constexpr std::uint64_t firstSeed = 1;
+constexpr std::uint64_t lastSeed = 100;
+
+template <typename T>
+void writeOptional(
+    std::ostream& output,
+    const std::optional<T>& value
+) {
+    if (value.has_value()) {
+        output << *value;
+    }
+}
+
+void writeHeader(std::ostream& output) {
+    output
+        << "seed,"
+        << "strategy,"
+        << "side,"
+        << "parent_quantity,"
+        << "warmup_seconds,"
+        << "execution_seconds,"
+        << "arrival_rate,"
+        << "twap_slices,"
+        << "pov_observations,"
+        << "participation_bps,"
+        << "executed_quantity,"
+        << "unfilled_quantity,"
+        << "child_order_count,"
+        << "trade_count,"
+        << "fill_rate,"
+        << "fully_executed,"
+        << "arrival_midpoint,"
+        << "average_execution_price,"
+        << "execution_cost_dollars,"
+        << "execution_cost_bps,"
+        << "external_traded_volume,"
+        << "realized_participation_rate\n";
+}
+
+void writeStrategy(
+    std::ostream& output,
+    std::uint64_t seed,
+    std::string_view strategy,
+    const riskbook::ExecutionMetrics& metrics,
+    const riskbook::StrategyExperimentConfig& config
+) {
+    const auto& execution = config.execution;
+
+    const auto side =
+        execution.side == riskbook::Side::Buy
+            ? "Buy"
+            : "Sell";
+
+    output
+        << seed << ','
+        << strategy << ','
+        << side << ','
+        << execution.parentQuantity << ','
+        << execution.warmupSeconds << ','
+        << execution.executionSeconds << ','
+        << execution.market.arrivalRate << ','
+        << execution.twapSlices << ','
+        << config.povObservations << ','
+        << config.participationBps << ','
+        << metrics.executedQuantity << ','
+        << metrics.unfilledQuantity << ','
+        << metrics.childOrderCount << ','
+        << metrics.tradeCount << ','
+        << metrics.fillRate << ','
+        << (metrics.unfilledQuantity == 0) << ',';
+
+    writeOptional(output, metrics.arrivalMidpoint);
+    output << ',';
+
+    writeOptional(output, metrics.averageExecutionPrice);
+    output << ',';
+
+    writeOptional(output, metrics.executionCostDollars);
+    output << ',';
+
+    writeOptional(output, metrics.executionCostBps);
+    output << ',';
+
+    writeOptional(output, metrics.externalTradedVolume);
+    output << ',';
+
+    writeOptional(
+        output,
+        metrics.realizedParticipationRate
+    );
+
+    output << '\n';
+}
+
+void writeComparison(
+    std::ostream& output,
+    const riskbook::StrategyComparison& result,
+    const riskbook::StrategyExperimentConfig& config
+) {
+    writeStrategy(
+        output,
+        result.seed,
+        "Immediate",
+        result.immediate,
+        config
+    );
+
+    writeStrategy(
+        output,
+        result.seed,
+        "TWAP",
+        result.twap,
+        config
+    );
+
+    writeStrategy(
+        output,
+        result.seed,
+        "POV",
+        result.pov,
+        config
+    );
+}
+
+} // namespace
+
+int main(int argc, char* argv[]) {
+    try {
+        if (argc != 2) {
+            std::cerr
+                << "Usage: riskbook_strategy_experiments "
+                << "<output.csv>\n";
+
+            return 1;
+        }
+
+        riskbook::StrategyExperimentConfig config{};
+
+        config.execution.side = riskbook::Side::Buy;
+        config.execution.parentQuantity = 10000;
+        config.execution.warmupSeconds = 60.0;
+        config.execution.executionSeconds = 120.0;
+        config.execution.market.arrivalRate = 100.0;
+        config.execution.twapSlices = 12;
+
+        config.participationBps = 1000;
+        config.povObservations = 12;
+
+        const riskbook::StrategyExperiment experiment{
+            config
+        };
+
+        std::ofstream output{argv[1]};
+
+        if (!output) {
+            throw std::runtime_error(
+                "Unable to open output CSV file"
+            );
+        }
+
+        output.exceptions(
+            std::ios::failbit | std::ios::badbit
+        );
+
+        output.imbue(std::locale::classic());
+
+        output << std::setprecision(
+            std::numeric_limits<long double>::max_digits10
+        );
+
+        writeHeader(output);
+
+        std::uint64_t completedExperiments = 0;
+        std::uint64_t fullyCompletedTriples = 0;
+
+        for (std::uint64_t seed = firstSeed;
+             seed <= lastSeed;
+             ++seed) {
+            const auto result = experiment.run(seed);
+
+            writeComparison(
+                output,
+                result,
+                config
+            );
+
+            ++completedExperiments;
+
+            if (result.allFullyFilled()) {
+                ++fullyCompletedTriples;
+            }
+
+            if (completedExperiments % 10 == 0) {
+                std::cout
+                    << "Completed "
+                    << completedExperiments
+                    << " experiments\n";
+            }
+        }
+
+        output.close();
+
+        std::cout
+            << "\nRiskBook | Strategy Experiments\n";
+
+        std::cout
+            << "Matched experiments: "
+            << completedExperiments << '\n';
+
+        std::cout
+            << "Strategy simulations: "
+            << completedExperiments * 3 << '\n';
+
+        std::cout
+            << "Fully completed triples: "
+            << fullyCompletedTriples << '\n';
+
+        std::cout
+            << "CSV rows: "
+            << completedExperiments * 3 << '\n';
+
+        std::cout
+            << "Output file: "
+            << argv[1] << '\n';
+
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr
+            << "Strategy experiments failed: "
+            << error.what() << '\n';
+
+        return 1;
+    }
+}
