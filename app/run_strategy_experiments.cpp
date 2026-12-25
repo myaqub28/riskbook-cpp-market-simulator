@@ -13,11 +13,65 @@
 #include <ostream>
 #include <stdexcept>
 #include <string_view>
+#include <vector>
 
 namespace {
 
 constexpr std::uint64_t firstSeed = 1;
 constexpr std::uint64_t lastSeed = 100;
+riskbook::StrategyExperimentConfig baselineConfig() {
+    riskbook::StrategyExperimentConfig config{};
+
+    config.execution.side = riskbook::Side::Buy;
+    config.execution.parentQuantity = 10000;
+    config.execution.warmupSeconds = 60.0;
+    config.execution.executionSeconds = 120.0;
+    config.execution.market.arrivalRate = 100.0;
+    config.execution.twapSlices = 12;
+
+    config.participationBps = 1000;
+    config.povObservations = 12;
+
+    return config;
+}
+
+std::vector<riskbook::StrategyExperimentConfig>
+buildConfigurations(std::string_view mode) {
+    if (mode == "baseline") {
+        return {baselineConfig()};
+    }
+
+    if (mode == "participation") {
+        constexpr std::int32_t participationRates[] = {
+            100,
+            250,
+            500,
+            600,
+            650,
+            750,
+            1000,
+            1500,
+            2500
+        };
+
+        std::vector<riskbook::StrategyExperimentConfig>
+            configurations;
+
+        for (const auto rate : participationRates) {
+            auto config = baselineConfig();
+
+            config.participationBps = rate;
+
+            configurations.push_back(config);
+        }
+
+        return configurations;
+    }
+
+    throw std::invalid_argument(
+        "Unknown experiment mode"
+    );
+}
 
 template <typename T>
 void writeOptional(
@@ -144,29 +198,27 @@ void writeComparison(
 
 int main(int argc, char* argv[]) {
     try {
-        if (argc != 2) {
+        if (argc != 2 && argc != 3) {
             std::cerr
                 << "Usage: riskbook_strategy_experiments "
-                << "<output.csv>\n";
+                << "<output.csv> [baseline|participation]\n";
 
             return 1;
         }
 
-        riskbook::StrategyExperimentConfig config{};
+        const std::string_view mode =
+            argc == 3 ? argv[2] : "baseline";
 
-        config.execution.side = riskbook::Side::Buy;
-        config.execution.parentQuantity = 10000;
-        config.execution.warmupSeconds = 60.0;
-        config.execution.executionSeconds = 120.0;
-        config.execution.market.arrivalRate = 100.0;
-        config.execution.twapSlices = 12;
+        const auto configurations =
+            buildConfigurations(mode);
 
-        config.participationBps = 1000;
-        config.povObservations = 12;
-
-        const riskbook::StrategyExperiment experiment{
-            config
-        };
+        for (const auto& config : configurations) {
+            if (!config.isValid()) {
+                throw std::invalid_argument(
+                    "Invalid experiment configuration"
+                );
+            }
+        }
 
         std::ofstream output{argv[1]};
 
@@ -191,35 +243,76 @@ int main(int argc, char* argv[]) {
         std::uint64_t completedExperiments = 0;
         std::uint64_t fullyCompletedTriples = 0;
 
-        for (std::uint64_t seed = firstSeed;
-             seed <= lastSeed;
-             ++seed) {
-            const auto result = experiment.run(seed);
+        std::cout
+            << "RiskBook | Strategy Experiments\n";
 
-            writeComparison(
-                output,
-                result,
+        std::cout
+            << "Experiment mode: "
+            << mode << '\n';
+
+        std::cout
+            << "Configurations: "
+            << configurations.size() << '\n';
+
+        std::cout
+            << "Seeds per configuration: "
+            << lastSeed - firstSeed + 1 << '\n';
+
+        for (const auto& config : configurations) {
+            const riskbook::StrategyExperiment experiment{
                 config
-            );
+            };
 
-            ++completedExperiments;
+            std::uint64_t configurationCompleted = 0;
 
-            if (result.allFullyFilled()) {
-                ++fullyCompletedTriples;
+            std::cout
+                << "\nParticipation target: "
+                << config.participationBps / 100.0
+                << "%\n";
+
+            for (std::uint64_t seed = firstSeed;
+                 seed <= lastSeed;
+                 ++seed) {
+                const auto result = experiment.run(seed);
+
+                writeComparison(
+                    output,
+                    result,
+                    config
+                );
+
+                ++completedExperiments;
+
+                if (result.allFullyFilled()) {
+                    ++fullyCompletedTriples;
+                    ++configurationCompleted;
+                }
             }
 
-            if (completedExperiments % 10 == 0) {
-                std::cout
-                    << "Completed "
-                    << completedExperiments
-                    << " experiments\n";
-            }
+            std::cout
+                << "Fully completed triples: "
+                << configurationCompleted
+                << " / "
+                << lastSeed - firstSeed + 1
+                << '\n';
+
+            std::cout
+                << "Total matched experiments completed: "
+                << completedExperiments
+                << '\n';
         }
 
         output.close();
 
+        std::cout << "\n=== Experiment Summary ===\n";
+
         std::cout
-            << "\nRiskBook | Strategy Experiments\n";
+            << "Experiment mode: "
+            << mode << '\n';
+
+        std::cout
+            << "Configurations: "
+            << configurations.size() << '\n';
 
         std::cout
             << "Matched experiments: "
