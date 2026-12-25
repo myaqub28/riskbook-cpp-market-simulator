@@ -108,6 +108,26 @@ void printMetrics(
     std::cout << "Fully executed: "
               << (metrics.unfilledQuantity == 0)
               << '\n';
+    std::cout << "External traded volume: ";
+
+    if (metrics.externalTradedVolume.has_value()) {
+        std::cout << *metrics.externalTradedVolume;
+    } else {
+        std::cout << "N/A";
+    }
+
+    std::cout << '\n';
+
+    std::cout << "Realized external participation (%): ";
+
+    if (metrics.realizedParticipationRate.has_value()) {
+        std::cout
+            << *metrics.realizedParticipationRate * 100.0L;
+    } else {
+        std::cout << "N/A";
+    }
+
+    std::cout << '\n';
 
     printOptional(
         "Arrival midpoint ($): ",

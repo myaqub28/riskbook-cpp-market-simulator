@@ -183,6 +183,18 @@ ExecutionReport PovExecutor::execute(
 
     simulator.advanceTo(endTime);
 
+    const Quantity finalExternalVolume =
+        simulator.stats().tradedVolume;
+
+    if (finalExternalVolume < initialExternalVolume) {
+        throw std::logic_error(
+            "External traded volume decreased during execution"
+        );
+    }
+
+    report.externalTradedVolume =
+        finalExternalVolume - initialExternalVolume;
+
     return report;
 }
 

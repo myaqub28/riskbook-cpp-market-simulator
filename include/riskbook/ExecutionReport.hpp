@@ -26,6 +26,8 @@ struct ExecutionReport {
     SubmissionPolicy submissionPolicy{
         SubmissionPolicy::FixedSchedule
     };
+
+    std::optional<Quantity> externalTradedVolume{};
 };
 
 } // namespace riskbook

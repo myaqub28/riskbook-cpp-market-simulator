@@ -73,6 +73,9 @@ ExecutionReport TwapExecutor::execute(
     report.arrivalAsk =
         simulator.orderBook().bestAsk();
 
+    const Quantity initialExternalVolume =
+        simulator.stats().tradedVolume;
+
     for (const auto& child : schedule) {
         const double targetTime =
             startTime + child.scheduledTime;
@@ -85,6 +88,18 @@ ExecutionReport TwapExecutor::execute(
     }
 
     simulator.advanceTo(endTime);
+
+    const Quantity finalExternalVolume =
+        simulator.stats().tradedVolume;
+
+    if (finalExternalVolume < initialExternalVolume) {
+        throw std::logic_error(
+            "External traded volume decreased during execution"
+        );
+    }
+
+    report.externalTradedVolume =
+        finalExternalVolume - initialExternalVolume;
 
     return report;
 }

@@ -98,6 +98,28 @@ ExecutionMetrics ExecutionMetrics::calculate(
     metrics.fillRate =
         static_cast<double>(metrics.executedQuantity) /
         static_cast<double>(metrics.requestedQuantity);
+    if (report.externalTradedVolume.has_value()) {
+        const Quantity externalVolume =
+            *report.externalTradedVolume;
+
+        if (externalVolume < 0) {
+            throw std::invalid_argument(
+                "External traded volume cannot be negative"
+            );
+        }
+
+        metrics.externalTradedVolume = externalVolume;
+
+        if (externalVolume > 0) {
+            metrics.realizedParticipationRate =
+                static_cast<long double>(
+                    metrics.executedQuantity
+                ) /
+                static_cast<long double>(
+                    externalVolume
+                );
+        }
+    }
 
     if (metrics.executedQuantity > 0) {
         metrics.averageExecutionPrice =

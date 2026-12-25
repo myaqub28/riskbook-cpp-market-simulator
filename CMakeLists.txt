@@ -104,6 +104,7 @@ if(BUILD_TESTING)
         tests/TwapStrategyTests.cpp
         tests/PovStrategyTests.cpp
         tests/PovExecutorTests.cpp
+        tests/ParticipationAccountingTests.cpp
         tests/TwapExecutorTests.cpp
         tests/ExecutionMetricsTests.cpp
         tests/ExecutionComparisonTests.cpp
