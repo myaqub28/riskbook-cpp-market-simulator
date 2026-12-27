@@ -139,9 +139,10 @@ jobs:
       - name: Run research regression tests
         working-directory: build-ci-validation
         run: |
+          export RISKBOOK_STRATEGY_EXECUTABLE="$PWD/../build/riskbook_strategy_experiments"
           python -m unittest discover \
             -s scripts \
-            -p "test_*market_activity.py" \
+            -p "test_*.py" \
             -v
 
       - name: Run statistical analysis
@@ -214,6 +215,42 @@ jobs:
 
           print("All 18,000 strategy observations verified.")
           PY
+
+      - name: Reproduce implementation shortfall research
+        working-directory: build-ci-validation
+        env:
+          MPLBACKEND: Agg
+        run: |
+          set -euo pipefail
+          mkdir -p build-clean-release/{shortfall-reference,shortfall-expanded}
+          for study in baseline participation boundary order-size market-activity; do
+            case "$study" in
+              boundary) file=strategy_participation_boundary.csv ;;
+              *) file="strategy_${study//-/_}.csv" ;;
+            esac
+            cp "data/experiments/$file" "build-clean-release/shortfall-reference/$file"
+            ../build/riskbook_strategy_experiments \
+              "build-clean-release/shortfall-expanded/$file" "$study" --shortfall
+          done
+          python scripts/validate_strategy_shortfall.py
+          python scripts/analyze_strategy_shortfall.py
+          python scripts/analyze_shortfall_pairs.py
+          python scripts/check_shortfall_pairs.py
+          python scripts/analyze_shortfall_sensitivity.py
+          python scripts/check_shortfall_sensitivity.py
+          python scripts/analyze_shortfall_selection.py
+          python scripts/analyze_shortfall_benchmarks.py
+          for plot in baseline participation order_size market_activity selection benchmarks overview; do
+              python "scripts/plot_shortfall_${plot}.py" --output-directory build-clean-release/shortfall-figures
+          done
+          for name in strategy_summary pair_summary sensitivity_summary common_rankings selection_summary benchmark_summary; do
+            test -s "build-clean-release/shortfall-analysis/$name.csv"
+          done
+          for name in baseline components participation boundary order_size activity activity_pairs selection benchmarks overview; do
+            for ext in png svg; do
+              test -s "build-clean-release/shortfall-figures/shortfall_$name.$ext"
+            done
+          done
 
       - name: Check tracked research artifacts
         run: |

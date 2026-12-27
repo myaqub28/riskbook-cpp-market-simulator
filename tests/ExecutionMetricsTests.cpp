@@ -487,5 +487,499 @@ TEST(ExecutionMetricsTest, CalculatesSellParticipation) {
     );
 }
 
+TEST(ImplementationShortfallTest, CalculatesTerminalMidpoint) {
+    auto report = makeReport(Side::Buy, 100);
+
+    report.terminalBid = 10018;
+    report.terminalAsk = 10022;
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    ASSERT_TRUE(metrics.terminalMidpoint.has_value());
+
+    EXPECT_NEAR(
+        *metrics.terminalMidpoint,
+        100.20,
+        1e-10
+    );
+}
+
+TEST(ImplementationShortfallTest, SupportsHalfCentTerminalMidpoint) {
+    auto report = makeReport(Side::Buy, 100);
+
+    report.terminalBid = 10000;
+    report.terminalAsk = 10001;
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    ASSERT_TRUE(metrics.terminalMidpoint.has_value());
+
+    EXPECT_NEAR(
+        *metrics.terminalMidpoint,
+        100.005,
+        1e-10
+    );
+}
+
+TEST(ImplementationShortfallTest, MissingTerminalBidLeavesMidpointUnavailable) {
+    auto report = makeReport(Side::Buy, 100);
+
+    report.terminalAsk = 10002;
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    EXPECT_FALSE(metrics.terminalMidpoint.has_value());
+}
+
+TEST(ImplementationShortfallTest, MissingTerminalAskLeavesMidpointUnavailable) {
+    auto report = makeReport(Side::Buy, 100);
+
+    report.terminalBid = 9998;
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    EXPECT_FALSE(metrics.terminalMidpoint.has_value());
+}
+
+TEST(ImplementationShortfallTest, RejectsNonPositiveTerminalPrices) {
+    auto report = makeReport(Side::Buy, 100);
+
+    report.terminalBid = 0;
+    report.terminalAsk = 10002;
+
+    EXPECT_THROW(
+        static_cast<void>(
+            ExecutionMetrics::calculate(report)
+        ),
+        std::invalid_argument
+    );
+
+    report.terminalBid = 9998;
+    report.terminalAsk = -1;
+
+    EXPECT_THROW(
+        static_cast<void>(
+            ExecutionMetrics::calculate(report)
+        ),
+        std::invalid_argument
+    );
+}
+
+TEST(ImplementationShortfallTest, RejectsLockedTerminalSpread) {
+    auto report = makeReport(Side::Buy, 100);
+
+    report.terminalBid = 10000;
+    report.terminalAsk = 10000;
+
+    EXPECT_THROW(
+        static_cast<void>(
+            ExecutionMetrics::calculate(report)
+        ),
+        std::invalid_argument
+    );
+}
+
+TEST(ImplementationShortfallTest, RejectsCrossedTerminalSpread) {
+    auto report = makeReport(Side::Sell, 100);
+
+    report.terminalBid = 10005;
+    report.terminalAsk = 10000;
+
+    EXPECT_THROW(
+        static_cast<void>(
+            ExecutionMetrics::calculate(report)
+        ),
+        std::invalid_argument
+    );
+}
+
+TEST(ImplementationShortfallTest, FullyExecutedBuyHasZeroOpportunityCost) {
+    auto report = makeReport(Side::Buy, 1000);
+
+    addExecution(report, 1000, 1000, 10005);
+
+    report.terminalBid = 10198;
+    report.terminalAsk = 10202;
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    ASSERT_TRUE(metrics.opportunityCostDollars.has_value());
+    ASSERT_TRUE(metrics.opportunityCostBps.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallDollars.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallBps.has_value());
+
+    EXPECT_NEAR(*metrics.opportunityCostDollars, 0.0, 1e-10);
+    EXPECT_NEAR(*metrics.opportunityCostBps, 0.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallDollars, 50.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallBps, 5.0, 1e-10);
+}
+
+TEST(ImplementationShortfallTest, FullyExecutedSellHasZeroOpportunityCost) {
+    auto report = makeReport(Side::Sell, 1000);
+
+    addExecution(report, 1000, 1000, 9995);
+
+    report.terminalBid = 9798;
+    report.terminalAsk = 9802;
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    ASSERT_TRUE(metrics.opportunityCostDollars.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallDollars.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallBps.has_value());
+
+    EXPECT_NEAR(*metrics.opportunityCostDollars, 0.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallDollars, 50.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallBps, 5.0, 1e-10);
+}
+
+TEST(ImplementationShortfallTest, FullFillDoesNotRequireTerminalQuotes) {
+    auto report = makeReport(Side::Buy, 500);
+
+    addExecution(report, 500, 500, 10010);
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    EXPECT_FALSE(metrics.terminalMidpoint.has_value());
+
+    ASSERT_TRUE(metrics.executionCostDollars.has_value());
+    ASSERT_TRUE(metrics.executionCostBps.has_value());
+    ASSERT_TRUE(metrics.opportunityCostDollars.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallDollars.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallBps.has_value());
+
+    EXPECT_NEAR(*metrics.opportunityCostDollars, 0.0, 1e-10);
+
+    EXPECT_NEAR(
+        *metrics.implementationShortfallDollars,
+        *metrics.executionCostDollars,
+        1e-10
+    );
+
+    EXPECT_NEAR(
+        *metrics.implementationShortfallBps,
+        *metrics.executionCostBps,
+        1e-10
+    );
+
+    EXPECT_NEAR(*metrics.implementationShortfallDollars, 50.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallBps, 10.0, 1e-10);
+}
+
+TEST(ImplementationShortfallTest, CalculatesPartialBuyShortfall) {
+    auto report = makeReport(Side::Buy, 1000);
+
+    addExecution(report, 1000, 600, 10005);
+
+    report.terminalBid = 10018;
+    report.terminalAsk = 10022;
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    EXPECT_EQ(metrics.executedQuantity, 600);
+    EXPECT_EQ(metrics.unfilledQuantity, 400);
+
+    ASSERT_TRUE(metrics.executionCostDollars.has_value());
+    ASSERT_TRUE(metrics.opportunityCostDollars.has_value());
+    ASSERT_TRUE(metrics.opportunityCostBps.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallDollars.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallBps.has_value());
+
+    EXPECT_NEAR(*metrics.executionCostDollars, 30.0, 1e-10);
+    EXPECT_NEAR(*metrics.opportunityCostDollars, 80.0, 1e-10);
+    EXPECT_NEAR(*metrics.opportunityCostBps, 8.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallDollars, 110.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallBps, 11.0, 1e-10);
+}
+
+TEST(ImplementationShortfallTest, CalculatesPartialSellShortfall) {
+    auto report = makeReport(Side::Sell, 1000);
+
+    addExecution(report, 1000, 600, 9995);
+
+    report.terminalBid = 9978;
+    report.terminalAsk = 9982;
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    ASSERT_TRUE(metrics.executionCostDollars.has_value());
+    ASSERT_TRUE(metrics.opportunityCostDollars.has_value());
+    ASSERT_TRUE(metrics.opportunityCostBps.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallDollars.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallBps.has_value());
+
+    EXPECT_NEAR(*metrics.executionCostDollars, 30.0, 1e-10);
+    EXPECT_NEAR(*metrics.opportunityCostDollars, 80.0, 1e-10);
+    EXPECT_NEAR(*metrics.opportunityCostBps, 8.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallDollars, 110.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallBps, 11.0, 1e-10);
+}
+
+TEST(ImplementationShortfallTest, RecognizesFavorableBuyOpportunityCost) {
+    auto report = makeReport(Side::Buy, 1000);
+
+    addExecution(report, 1000, 600, 10005);
+
+    report.terminalBid = 9978;
+    report.terminalAsk = 9982;
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    ASSERT_TRUE(metrics.opportunityCostDollars.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallDollars.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallBps.has_value());
+
+    EXPECT_NEAR(*metrics.opportunityCostDollars, -80.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallDollars, -50.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallBps, -5.0, 1e-10);
+}
+
+TEST(ImplementationShortfallTest, RecognizesFavorableSellOpportunityCost) {
+    auto report = makeReport(Side::Sell, 1000);
+
+    addExecution(report, 1000, 600, 9995);
+
+    report.terminalBid = 10018;
+    report.terminalAsk = 10022;
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    ASSERT_TRUE(metrics.opportunityCostDollars.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallDollars.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallBps.has_value());
+
+    EXPECT_NEAR(*metrics.opportunityCostDollars, -80.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallDollars, -50.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallBps, -5.0, 1e-10);
+}
+
+TEST(ImplementationShortfallTest, UnchangedMarketHasZeroOpportunityCost) {
+    auto report = makeReport(Side::Buy, 1000);
+
+    addExecution(report, 1000, 400, 10010);
+
+    report.terminalBid = 9998;
+    report.terminalAsk = 10002;
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    ASSERT_TRUE(metrics.opportunityCostDollars.has_value());
+    ASSERT_TRUE(metrics.opportunityCostBps.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallDollars.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallBps.has_value());
+
+    EXPECT_NEAR(*metrics.opportunityCostDollars, 0.0, 1e-10);
+    EXPECT_NEAR(*metrics.opportunityCostBps, 0.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallDollars, 40.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallBps, 4.0, 1e-10);
+}
+
+TEST(ImplementationShortfallTest, CalculatesCompletelyUnfilledBuy) {
+    auto report = makeReport(Side::Buy, 1000);
+
+    report.terminalBid = 10098;
+    report.terminalAsk = 10102;
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    EXPECT_EQ(metrics.executedQuantity, 0);
+    EXPECT_EQ(metrics.unfilledQuantity, 1000);
+
+    EXPECT_FALSE(metrics.averageExecutionPrice.has_value());
+    EXPECT_FALSE(metrics.executionCostDollars.has_value());
+    EXPECT_FALSE(metrics.executionCostBps.has_value());
+
+    ASSERT_TRUE(metrics.opportunityCostDollars.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallDollars.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallBps.has_value());
+
+    EXPECT_NEAR(*metrics.opportunityCostDollars, 1000.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallDollars, 1000.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallBps, 100.0, 1e-10);
+}
+
+TEST(ImplementationShortfallTest, CalculatesCompletelyUnfilledSell) {
+    auto report = makeReport(Side::Sell, 1000);
+
+    report.terminalBid = 9898;
+    report.terminalAsk = 9902;
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    EXPECT_FALSE(metrics.executionCostDollars.has_value());
+
+    ASSERT_TRUE(metrics.opportunityCostDollars.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallDollars.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallBps.has_value());
+
+    EXPECT_NEAR(*metrics.opportunityCostDollars, 1000.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallDollars, 1000.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallBps, 100.0, 1e-10);
+}
+
+TEST(ImplementationShortfallTest, UnfilledOrderWithUnchangedMarketHasZeroShortfall) {
+    auto report = makeReport(Side::Buy, 1000);
+
+    report.terminalBid = 9998;
+    report.terminalAsk = 10002;
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    ASSERT_TRUE(metrics.opportunityCostDollars.has_value());
+    ASSERT_TRUE(metrics.opportunityCostBps.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallDollars.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallBps.has_value());
+
+    EXPECT_NEAR(*metrics.opportunityCostDollars, 0.0, 1e-10);
+    EXPECT_NEAR(*metrics.opportunityCostBps, 0.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallDollars, 0.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallBps, 0.0, 1e-10);
+}
+
+TEST(ImplementationShortfallTest, MissingArrivalBenchmarkPreventsShortfall) {
+    auto report = makeReport(Side::Buy, 1000);
+
+    addExecution(report, 1000, 600, 10005);
+
+    report.arrivalBid.reset();
+
+    report.terminalBid = 10018;
+    report.terminalAsk = 10022;
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    EXPECT_FALSE(metrics.arrivalMidpoint.has_value());
+    EXPECT_TRUE(metrics.terminalMidpoint.has_value());
+
+    EXPECT_FALSE(metrics.opportunityCostDollars.has_value());
+    EXPECT_FALSE(metrics.opportunityCostBps.has_value());
+    EXPECT_FALSE(metrics.implementationShortfallDollars.has_value());
+    EXPECT_FALSE(metrics.implementationShortfallBps.has_value());
+}
+
+TEST(ImplementationShortfallTest, MissingTerminalBenchmarkPreventsPartialShortfall) {
+    auto report = makeReport(Side::Buy, 1000);
+
+    addExecution(report, 1000, 600, 10005);
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    EXPECT_TRUE(metrics.executionCostDollars.has_value());
+    EXPECT_FALSE(metrics.terminalMidpoint.has_value());
+
+    EXPECT_FALSE(metrics.opportunityCostDollars.has_value());
+    EXPECT_FALSE(metrics.opportunityCostBps.has_value());
+    EXPECT_FALSE(metrics.implementationShortfallDollars.has_value());
+    EXPECT_FALSE(metrics.implementationShortfallBps.has_value());
+}
+
+TEST(ImplementationShortfallTest, MissingTerminalBenchmarkPreventsUnfilledShortfall) {
+    const auto report = makeReport(Side::Sell, 1000);
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    EXPECT_FALSE(metrics.terminalMidpoint.has_value());
+    EXPECT_FALSE(metrics.opportunityCostDollars.has_value());
+    EXPECT_FALSE(metrics.opportunityCostBps.has_value());
+    EXPECT_FALSE(metrics.implementationShortfallDollars.has_value());
+    EXPECT_FALSE(metrics.implementationShortfallBps.has_value());
+}
+
+TEST(ImplementationShortfallTest, MissingArrivalBenchmarkPreventsFullFillShortfall) {
+    auto report = makeReport(Side::Sell, 1000);
+
+    addExecution(report, 1000, 1000, 9995);
+
+    report.arrivalAsk.reset();
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    ASSERT_TRUE(metrics.opportunityCostDollars.has_value());
+
+    EXPECT_NEAR(*metrics.opportunityCostDollars, 0.0, 1e-10);
+
+    EXPECT_FALSE(metrics.opportunityCostBps.has_value());
+    EXPECT_FALSE(metrics.implementationShortfallDollars.has_value());
+    EXPECT_FALSE(metrics.implementationShortfallBps.has_value());
+}
+
+TEST(ImplementationShortfallTest, NormalizesUsingRequestedParentNotional) {
+    auto report = makeReport(Side::Buy, 1000);
+
+    addExecution(report, 1000, 250, 10010);
+
+    report.terminalBid = 10018;
+    report.terminalAsk = 10022;
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    ASSERT_TRUE(metrics.executionCostDollars.has_value());
+    ASSERT_TRUE(metrics.executionCostBps.has_value());
+    ASSERT_TRUE(metrics.opportunityCostDollars.has_value());
+    ASSERT_TRUE(metrics.opportunityCostBps.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallDollars.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallBps.has_value());
+
+    EXPECT_NEAR(*metrics.executionCostDollars, 25.0, 1e-10);
+    EXPECT_NEAR(*metrics.executionCostBps, 10.0, 1e-10);
+
+    EXPECT_NEAR(*metrics.opportunityCostDollars, 150.0, 1e-10);
+    EXPECT_NEAR(*metrics.opportunityCostBps, 15.0, 1e-10);
+
+    EXPECT_NEAR(*metrics.implementationShortfallDollars, 175.0, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallBps, 17.5, 1e-10);
+
+    EXPECT_NEAR(
+        *metrics.implementationShortfallBps,
+        *metrics.executionCostBps * metrics.fillRate +
+            *metrics.opportunityCostBps,
+        1e-10
+    );
+}
+
+TEST(ImplementationShortfallTest, PreservesHalfCentOpportunityCost) {
+    auto report = makeReport(Side::Buy, 1000);
+
+    addExecution(report, 1000, 500, 10000);
+
+    report.terminalBid = 10000;
+    report.terminalAsk = 10001;
+
+    const auto metrics =
+        ExecutionMetrics::calculate(report);
+
+    ASSERT_TRUE(metrics.terminalMidpoint.has_value());
+    ASSERT_TRUE(metrics.executionCostDollars.has_value());
+    ASSERT_TRUE(metrics.opportunityCostDollars.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallDollars.has_value());
+    ASSERT_TRUE(metrics.implementationShortfallBps.has_value());
+
+    EXPECT_NEAR(*metrics.terminalMidpoint, 100.005, 1e-10);
+    EXPECT_NEAR(*metrics.executionCostDollars, 0.0, 1e-10);
+    EXPECT_NEAR(*metrics.opportunityCostDollars, 2.5, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallDollars, 2.5, 1e-10);
+    EXPECT_NEAR(*metrics.implementationShortfallBps, 0.25, 1e-10);
+}
+
 } // namespace
 } // namespace riskbook

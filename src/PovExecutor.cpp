@@ -183,6 +183,12 @@ ExecutionReport PovExecutor::execute(
 
     simulator.advanceTo(endTime);
 
+    report.terminalBid =
+        simulator.orderBook().bestBid();
+
+    report.terminalAsk =
+        simulator.orderBook().bestAsk();
+
     const Quantity finalExternalVolume =
         simulator.stats().tradedVolume;
 

@@ -14,7 +14,7 @@ RiskBook implements a single-asset continuous limit order book
 with price-time priority, stochastic market events, partial
 execution, and indexed order cancellation.
 
-The simulator supports three execution strategies:
+The simulator supports three execution strategies.
 
 - Immediate market execution
 - Time-Weighted Average Price (TWAP)
@@ -32,10 +32,10 @@ transaction costs and execution completeness.
 
 | Metric | Result |
 |---|---:|
-| Automated tests | 431 |
-| C++ GoogleTest tests | 359 |
-| GoogleTest suites | 17 |
-| Python regression tests | 72 |
+| Automated tests | 578 |
+| C++ GoogleTest tests | 390 |
+| GoogleTest suites | 19 |
+| Python regression tests | 188 |
 | Execution strategies | 3 |
 | Largest performance benchmark | 1,000,000 events |
 | Measured speedup at one million events | 59.78× |
@@ -45,7 +45,7 @@ transaction costs and execution completeness.
 | Three-strategy experimental configurations | 60 |
 | Matched seeds per configuration | 100 |
 | Bootstrap resamples | 10,000 |
-| Research figures | 66 |
+| Research figures | 76 |
 
 Performance measurements were collected on a single hardware
 configuration. Execution research uses synthetic market data
@@ -61,6 +61,29 @@ simulation seeds across complementary research studies.
 | [Order Cancellation Optimization](docs/cancellation-optimization.md) | Profiling, indexed cancellation, algorithmic complexity, and performance benchmarking |
 | [Execution Strategy Analysis](docs/execution-strategy-analysis.md) | Immediate and TWAP execution, transaction costs, statistical inference, and liquidity sensitivity |
 | [POV Execution Research](docs/pov-execution-research.md) | Volume participation, execution capacity, completion boundaries, and three-strategy sensitivity analysis |
+| [Implementation Shortfall](docs/implementation-shortfall.md) | Partial fills, opportunity costs, matched comparisons and residual valuation |
+
+## Implementation shortfall
+
+**How much of the order did the strategy actually fill?** For 50,000-share
+orders, POV recorded the lowest mean shortfall at 2.29 basis points (bps)
+while filling 31.3% of the requested shares. TWAP filled 100% at 5.39 bps.
+Adding a hypothetical 5 bps charge to the unfilled portion raised POV's
+mean to 5.73 bps. TWAP had no shares left to charge.
+
+![Shortfall, fill rates and strategy rankings under alternative residual costs](docs/figures/shortfall_overview.png)
+
+The analysis reuses the five studies below. Of 18,000 buy-side observations,
+13,475 orders completed and 17,982 had measurable shortfall. The remaining
+18 lacked a terminal midpoint for valuing outstanding shares. All orders
+contribute to fill rates.
+
+At the 6.4% POV target, TWAP had slightly lower mean shortfall among the
+49 pairs that both strategies completed. Across all 100 pairs, POV had
+slightly lower mean shortfall. The sign change shows how selecting completed
+orders can affect a comparison. It does not establish a general advantage.
+
+[Read the methods, results and reproduction steps](docs/implementation-shortfall.md)
 
 ## Three-Strategy Execution Research
 
@@ -163,7 +186,7 @@ in all 1,500 jointly completed comparisons.
 
 ### Statistical methodology
 
-The research pipeline includes:
+The research pipeline includes the following methods.
 
 - Matched-seed simulation experiments.
 - Independent CSV dataset validation.
@@ -175,7 +198,7 @@ The research pipeline includes:
 - Participation capacity diagnostics.
 - Deterministic reproduction checks.
 
-Execution costs are conditional on full completion. Fill rates,
+The original execution cost comparisons use completed orders. Fill rates,
 completion probabilities, and unfilled quantities include all
 applicable observations.
 
@@ -363,6 +386,9 @@ workload characteristics, and resting order populations.
 - Paired execution savings
 - Average fill rates and full completion rates
 - Conditional comparisons for fully executed orders
+- Implementation shortfall relative to the full parent order at arrival
+- Signed opportunity costs on unfilled shares
+- Matched comparisons under alternative terminal valuations
 
 ### Computational Research
 
@@ -383,8 +409,8 @@ workload characteristics, and resting order populations.
 - Unfilled market order volume
 - Runtime accounting consistency checks
 - Processing throughput measurements
-- 359 automated C++ tests across 17 GoogleTest suites
-- 72 Python research regression tests
+- 390 automated C++ tests across 19 GoogleTest suites
+- 188 Python research regression tests
 - Experimental dataset corruption detection
 - Execution capacity and participation validation
 - Deterministic statistical reproduction checks
@@ -403,7 +429,7 @@ workload characteristics, and resting order populations.
 - Ninja
 - GoogleTest for automated testing
 - Python 3 for research validation and analysis
-- Matplotlib and NumPy for visualization generation
+- NumPy, SciPy and Matplotlib for research and visualization
 
 Install the C++ build dependencies on Ubuntu:
 
@@ -530,6 +556,14 @@ Generate the market activity sensitivity experiment.
 
 The executable accepts an output CSV path followed by an
 optional experiment mode. The default mode is `baseline`.
+Append `--shortfall` to any of the five modes to extend the standard
+22-column export with a terminal midpoint, opportunity cost and total
+shortfall. Both costs are reported in dollars and basis points.
+
+```bash
+./build-release/riskbook_strategy_experiments \
+    build-release/shortfall_baseline.csv baseline --shortfall
+```
 
 [Complete experimental methodology and reproduction instructions](docs/pov-execution-research.md)
 
@@ -558,6 +592,12 @@ random seed 42.
 All implemented runtime accounting checks passed.
 
 ## Reproducing the Execution Research
+
+### Implementation Shortfall
+
+[Generate both CSV formats, validate the financial calculations and reproduce the figures](docs/implementation-shortfall.md#reproduce-from-the-repository-root).
+The workflow writes six statistical summaries and ten figures in PNG and SVG
+under `build-clean-release/`.
 
 ### Three-Strategy Research
 
@@ -807,13 +847,13 @@ the market.
 
 ## Testing
 
-Run the complete automated test suite:
+Run the C++ test suite.
 
 ```bash
 ctest --test-dir build-release --output-on-failure
 ```
 
-Run individual test suites:
+Run individual test suites.
 
 ```bash
 ./build-release/riskbook_tests --gtest_filter='OrderBookTest.*'
@@ -822,7 +862,7 @@ Run individual test suites:
 
 ### Test Coverage
 
-RiskBook contains 431 automated tests across the C++ simulation
+RiskBook contains 578 automated tests across the C++ simulation
 engine and Python research infrastructure.
 
 #### C++ test suites
@@ -846,7 +886,9 @@ engine and Python research infrastructure.
 | ExecutionComparison | 14 |
 | ExecutionExperiment | 9 |
 | StrategyExperiment | 20 |
-| **Total** | **359** |
+| ImplementationShortfall | 24 |
+| ShortfallIntegration | 7 |
+| **Total** | **390** |
 
 The C++ test suite covers order validation, FIFO priority,
 partial fills, multi-level matching, indexed cancellation,
@@ -860,20 +902,29 @@ execution accounting, and transaction cost calculations.
 |---|---:|
 | Market activity dataset validation | 32 |
 | Market activity statistical analysis | 40 |
-| **Total** | **72** |
+| Shortfall CSV export | 12 |
+| Shortfall validation | 35 |
+| Strategy shortfall statistics | 38 |
+| Matched shortfall comparisons | 9 |
+| Shortfall sensitivity | 8 |
+| Completion selection | 7 |
+| Residual benchmarks | 7 |
+| **Total** | **188** |
 
 The Python regression suite verifies experimental consistency,
 deliberately corrupted datasets, matched observations,
 participation capacity, statistical calculations, and CSV
 exports.
 
-Run the Python regression tests from an activated research
-environment.
+Run the Python regression tests from the repository root after the Release
+build. Use an activated research environment with the project dependencies
+and the market activity datasets in `data/experiments/`.
 
 ```bash
+RISKBOOK_STRATEGY_EXECUTABLE="$PWD/build-release/riskbook_strategy_experiments" \
 python -m unittest discover \
     -s scripts \
-    -p "test_*market_activity.py" \
+    -p "test_*.py" \
     -v
 ```
 
@@ -943,8 +994,9 @@ experiments, see the
 - Outstanding orders may accumulate during longer simulations
 - Single-threaded matching engine
 - Performance measurements collected on one hardware configuration
-- Execution cost comparisons conditional on complete execution
-- Opportunity costs of unexecuted quantities remain excluded
+- Completed-order execution costs can exclude liquidity-constrained outcomes
+- Terminal midpoints may be missing or unavailable as executable prices
+- Residual cost scenarios hold fills fixed and omit forced liquidation impact
 
 The current execution research evaluates buy-side parent orders
 under controlled synthetic market conditions.
@@ -956,9 +1008,7 @@ Detailed methodological limitations are discussed in the
 
 ### Execution and Transaction Costs
 
-- Full implementation shortfall analysis
-- Opportunity cost of incomplete execution
-- Terminal benchmark valuation
+- Model the cost of executing residual shares after the deadline
 - Execution timing and completion time diagnostics
 - Adaptive execution strategies
 

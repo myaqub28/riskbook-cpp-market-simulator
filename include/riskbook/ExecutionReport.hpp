@@ -23,11 +23,15 @@ struct ExecutionReport {
     std::optional<Price> arrivalAsk{};
 
     std::vector<StrategyExecution> executions;
+
     SubmissionPolicy submissionPolicy{
         SubmissionPolicy::FixedSchedule
     };
 
     std::optional<Quantity> externalTradedVolume{};
+
+    std::optional<Price> terminalBid{};
+    std::optional<Price> terminalAsk{};
 };
 
 } // namespace riskbook
