@@ -86,4 +86,59 @@ void Portfolio::applyFill(Side side, Price priceCents, Quantity quantity) {
     position_ = nextPosition;
 }
 
+PortfolioSnapshot Portfolio::snapshot(std::optional<long double> markCents) const {
+    if (markCents && (!std::isfinite(*markCents) || *markCents <= 0)) {
+        throw std::invalid_argument("Mark must be finite and positive");
+    }
+
+    std::optional<long double> marketValue;
+    std::optional<long double> equity;
+    std::optional<long double> unrealized;
+    std::optional<long double> total;
+
+    if (position_ == 0) {
+        marketValue = 0.0L;
+        equity = static_cast<long double>(cashCents_);
+        unrealized = 0.0L;
+        total = realizedPnlCents_;
+    } else if (markCents) {
+        const auto shares = static_cast<long double>(position_);
+        const auto cash = static_cast<long double>(cashCents_);
+        marketValue = shares * *markCents;
+        equity = std::fma(shares, *markCents, cash);
+        unrealized = shares * (*markCents - averageEntryCents_.value());
+        // Subtract opening cash before adding market value to preserve small
+        // gains on accounts with large positive cash balances.
+        const auto cashChange = cashCents_ >= 0
+            ? static_cast<long double>(cashCents_ - initialCashCents_)
+            : cash - initialCashCents_;
+        total = std::fma(shares, *markCents, cashChange);
+
+        if (!std::isfinite(*marketValue) || !std::isfinite(*equity) ||
+            !std::isfinite(*unrealized) || !std::isfinite(*total)) {
+            throw std::overflow_error("Non-finite portfolio valuation");
+        }
+    }
+
+    return PortfolioSnapshot{
+        initialCashCents_, cashCents_, position_, averageEntryCents_,
+        realizedPnlCents_, markCents, marketValue, equity, unrealized, total
+    };
+}
+
+PortfolioSnapshot Portfolio::snapshotFromQuotes(
+    std::optional<Price> bidCents,
+    std::optional<Price> askCents
+) const {
+    if ((bidCents && *bidCents <= 0) || (askCents && *askCents <= 0) ||
+        (bidCents && askCents && *bidCents >= *askCents)) {
+        throw std::invalid_argument("Invalid portfolio quotes");
+    }
+    if (!bidCents || !askCents) {
+        return snapshot();
+    }
+    return snapshot((static_cast<long double>(*bidCents) +
+                     static_cast<long double>(*askCents)) / 2.0L);
+}
+
 } // namespace riskbook

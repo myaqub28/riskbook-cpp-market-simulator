@@ -1,5 +1,6 @@
 #pragma once
 
+#include "riskbook/PortfolioSnapshot.hpp"
 #include "riskbook/Types.hpp"
 
 #include <cstdint>
@@ -31,6 +32,15 @@ public:
     [[nodiscard]] long double realizedPnlCents() const noexcept {
         return realizedPnlCents_;
     }
+
+    [[nodiscard]] PortfolioSnapshot snapshot(
+        std::optional<long double> markCents = std::nullopt
+    ) const;
+
+    [[nodiscard]] PortfolioSnapshot snapshotFromQuotes(
+        std::optional<Price> bidCents,
+        std::optional<Price> askCents
+    ) const;
 
     // Apply one owned fill. The caller is responsible for exactly-once delivery.
     void applyFill(Side side, Price priceCents, Quantity quantity);

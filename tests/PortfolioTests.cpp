@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <stdexcept>
 
@@ -302,6 +303,149 @@ TEST(PortfolioTest, CoversOneShareFromMinimumPosition) {
     EXPECT_EQ(account.position(), minimum + 1);
     EXPECT_EQ(account.averageEntryCents().value(), 1);
     EXPECT_EQ(account.realizedPnlCents(), -4);
+}
+
+void checkSnapshot(const PortfolioSnapshot& s, long double equity,
+                   long double realized, long double unrealized) {
+    EXPECT_NEAR(s.equityCents.value(), equity, tolerance);
+    EXPECT_NEAR(s.realizedPnlCents, realized, tolerance);
+    EXPECT_NEAR(s.unrealizedPnlCents.value(), unrealized, tolerance);
+    EXPECT_NEAR(s.totalPnlCents.value(), realized + unrealized, tolerance);
+    EXPECT_NEAR(s.totalPnlCents.value(), equity - s.initialCashCents, tolerance);
+    EXPECT_NEAR(s.marketValueCents.value(), equity - s.cashCents, tolerance);
+}
+
+TEST(PortfolioSnapshotTest, FlatNeedsNoMark) {
+    const Portfolio account(10000);
+    const auto s = account.snapshot();
+    EXPECT_FALSE(s.markCents.has_value());
+    EXPECT_FALSE(s.averageEntryCents.has_value());
+    checkSnapshot(s, 10000, 0, 0);
+}
+
+TEST(PortfolioSnapshotTest, MissingMarkPreservesKnownBalances) {
+    Portfolio account(1000);
+    account.applyFill(Side::Buy, 100, 5);
+    account.applyFill(Side::Sell, 110, 2);
+    const auto s = account.snapshot();
+    EXPECT_EQ(s.position, 3);
+    EXPECT_EQ(s.cashCents, 720);
+    EXPECT_EQ(s.averageEntryCents.value(), 100);
+    EXPECT_EQ(s.realizedPnlCents, 20);
+    EXPECT_FALSE(s.marketValueCents.has_value());
+    EXPECT_FALSE(s.equityCents.has_value());
+    EXPECT_FALSE(s.unrealizedPnlCents.has_value());
+    EXPECT_FALSE(s.totalPnlCents.has_value());
+}
+
+TEST(PortfolioSnapshotTest, ReconcilesEachDocumentedEvent) {
+    Portfolio account(100000);
+    checkSnapshot(account.snapshot(1100), 100000, 0, 0);
+    account.applyFill(Side::Buy, 1000, 10);
+    checkSnapshot(account.snapshot(1100), 101000, 0, 1000);
+    account.applyFill(Side::Buy, 1200, 10);
+    checkSnapshot(account.snapshot(1100), 100000, 0, 0);
+    account.applyFill(Side::Sell, 1300, 5);
+    checkSnapshot(account.snapshot(1100), 101000, 1000, 0);
+    account.applyFill(Side::Sell, 1200, 20);
+    checkSnapshot(account.snapshot(1100), 103000, 2500, 500);
+    account.applyFill(Side::Buy, 1000, 5);
+    checkSnapshot(account.snapshot(), 103500, 3500, 0);
+}
+
+TEST(PortfolioSnapshotTest, LongLossWithNegativeCash) {
+    Portfolio account(0);
+    account.applyFill(Side::Buy, 100, 10);
+    checkSnapshot(account.snapshot(95), -50, 0, -50);
+}
+
+TEST(PortfolioSnapshotTest, ShortLiabilityCanExceedProceeds) {
+    Portfolio account(10);
+    account.applyFill(Side::Sell, 100, 3);
+    checkSnapshot(account.snapshot(120), -50, 0, -60);
+}
+
+TEST(PortfolioSnapshotTest, PreservesHalfCentMidpoint) {
+    Portfolio account(1000);
+    account.applyFill(Side::Buy, 100, 3);
+    const auto s = account.snapshotFromQuotes(100, 101);
+    EXPECT_EQ(s.markCents.value(), 100.5L);
+    checkSnapshot(s, 1001.5L, 0, 1.5L);
+}
+
+TEST(PortfolioSnapshotTest, ReconcilesFractionalCostAfterPartialSale) {
+    Portfolio account(1000);
+    account.applyFill(Side::Buy, 100, 2);
+    account.applyFill(Side::Buy, 101, 1);
+    account.applyFill(Side::Sell, 101, 2);
+    checkSnapshot(account.snapshot(100.5L), 1001.5L, 4.0L / 3, 1.0L / 6);
+}
+
+TEST(PortfolioSnapshotTest, MissingQuotesDoNotReuseOldMark) {
+    Portfolio account(0);
+    account.applyFill(Side::Sell, 10, 1);
+    checkSnapshot(account.snapshotFromQuotes(8, 10), 1, 0, 1);
+    EXPECT_FALSE(account.snapshotFromQuotes(8, std::nullopt).equityCents.has_value());
+    EXPECT_FALSE(account.snapshotFromQuotes(std::nullopt, 10).equityCents.has_value());
+    EXPECT_FALSE(account.snapshot().markCents.has_value());
+}
+
+TEST(PortfolioSnapshotTest, RejectsInvalidMarksEvenWhenFlat) {
+    const Portfolio account(0);
+    using Limits = std::numeric_limits<long double>;
+    for (auto mark : {0.0L, -1.0L, Limits::infinity(), -Limits::infinity(),
+                      Limits::quiet_NaN()}) {
+        EXPECT_THROW((void)account.snapshot(mark), std::invalid_argument);
+    }
+}
+
+TEST(PortfolioSnapshotTest, RejectsInvalidAndCrossedQuotes) {
+    const Portfolio account(0);
+    EXPECT_THROW((void)account.snapshotFromQuotes(0, 1), std::invalid_argument);
+    EXPECT_THROW((void)account.snapshotFromQuotes(std::nullopt, -1), std::invalid_argument);
+    EXPECT_THROW((void)account.snapshotFromQuotes(10, 10), std::invalid_argument);
+    EXPECT_THROW((void)account.snapshotFromQuotes(11, 10), std::invalid_argument);
+}
+
+TEST(PortfolioSnapshotTest, MidpointAvoidsIntegerOverflow) {
+    const Portfolio account(0);
+    const auto s = account.snapshotFromQuotes(maximum - 2, maximum);
+    EXPECT_EQ(s.markCents.value(), static_cast<long double>(maximum - 1));
+}
+
+TEST(PortfolioSnapshotTest, KeepsSmallGainOnLargeCashBalance) {
+    Portfolio account(maximum);
+    account.applyFill(Side::Buy, 100, 1);
+    EXPECT_EQ(account.snapshot(100.25L).totalPnlCents.value(), 0.25L);
+}
+
+TEST(PortfolioSnapshotTest, RejectsNonfiniteValuationWithoutMutation) {
+    Portfolio account(100);
+    account.applyFill(Side::Buy, 20, 2);
+    EXPECT_THROW((void)account.snapshot(std::numeric_limits<long double>::max()),
+                 std::overflow_error);
+    checkSnapshot(account.snapshot(21), 102, 0, 2);
+}
+
+TEST(PortfolioSnapshotTest, RetainsHistoricalSnapshotAfterLaterFills) {
+    Portfolio account(1000);
+    account.applyFill(Side::Buy, 100, 2);
+    const auto before = account.snapshot(105);
+    checkSnapshot(account.snapshot(90), 980, 0, -20);
+    account.applyFill(Side::Sell, 95, 2);
+    checkSnapshot(before, 1010, 0, 10);
+    checkSnapshot(account.snapshot(), 990, -10, 0);
+}
+
+TEST(PortfolioSnapshotTest, ReconcilesLargeShortAtRelativeTolerance) {
+    Portfolio account(0);
+    account.applyFill(Side::Sell, 1, maximum);
+    const auto s = account.snapshot(1.5L);
+    const auto expected = -0.5L * maximum;
+    const auto bound = -expected * 8 * std::numeric_limits<long double>::epsilon();
+    EXPECT_NEAR(s.totalPnlCents.value(), expected, bound);
+    EXPECT_NEAR(s.unrealizedPnlCents.value(), expected, bound);
+    EXPECT_NEAR(s.equityCents.value(), expected, bound);
 }
 
 } // namespace
