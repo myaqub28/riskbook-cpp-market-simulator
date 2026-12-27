@@ -103,5 +103,123 @@ TEST(DrawdownTest, RejectsOverflowWithoutChangingHistory) {
     EXPECT_EQ(curve.at(1).snapshot.equityCents, -limit);
 }
 
+TEST(DrawdownTest, SeparatesCashAndRelativeMaxima) {
+    Portfolio account{10000};
+    account.applyFill(Side::Buy, 10000, 1);
+    EquityCurve curve;
+    curve.append({0, account.snapshot(10000)});
+    curve.append({5, account.snapshot(12000)});
+    curve.append({8, account.snapshot(12000)});
+    curve.append({12, account.snapshot(9000)});
+    curve.append({15, account.snapshot()});
+    curve.append({20, account.snapshot(12000)});
+    curve.append({25, account.snapshot(20000)});
+    curve.append({30, account.snapshot(16000)});
+    const auto maxima = maximumDrawdowns(curve);
+    const auto& cash = maxima.absolute.value();
+    const auto& ratio = maxima.relative.value();
+    EXPECT_EQ(cash.absoluteCents, 4000.0L);
+    EXPECT_EQ(cash.peak.value().timeSeconds, 25.0);
+    EXPECT_EQ(cash.timeSeconds, 30.0);
+    EXPECT_EQ(ratio.relative, 0.25L);
+    EXPECT_EQ(ratio.peak.value().timeSeconds, 8.0);
+    EXPECT_EQ(ratio.timeSeconds, 12.0);
+    const auto points = calculateDrawdowns(curve);
+    EXPECT_FALSE(points.at(4).relative.has_value());
+    EXPECT_EQ(points.at(7).relative, 0.20L);
+}
+
+TEST(DrawdownTest, EmptyAndUnpricedCurvesHaveNoMaxima) {
+    EquityCurve curve;
+    const auto empty = maximumDrawdowns(curve);
+    EXPECT_FALSE(empty.absolute.has_value());
+    EXPECT_FALSE(empty.relative.has_value());
+    Portfolio account{0};
+    account.applyFill(Side::Buy, 10, 1);
+    curve.append({0, account.snapshot()});
+    const auto missing = maximumDrawdowns(curve);
+    EXPECT_FALSE(missing.absolute.has_value());
+    EXPECT_FALSE(missing.relative.has_value());
+}
+
+TEST(DrawdownTest, NonpositivePeaksAllowOnlyCashMaxima) {
+    Portfolio account{0};
+    account.applyFill(Side::Sell, 100, 1);
+    EquityCurve curve;
+    curve.append({0, account.snapshot(110)});
+    curve.append({1, account.snapshot(100)});
+    curve.append({2, account.snapshot(120)});
+    const auto maxima = maximumDrawdowns(curve);
+    EXPECT_EQ(maxima.absolute.value().absoluteCents, 20.0L);
+    EXPECT_FALSE(maxima.relative.has_value());
+    curve.append({3, account.snapshot(90)});
+    const auto updated = maximumDrawdowns(curve);
+    EXPECT_EQ(updated.relative.value().relative, 0.0L);
+    EXPECT_EQ(updated.relative.value().timeSeconds, 3.0);
+    EXPECT_EQ(updated.absolute.value().timeSeconds, 2.0);
+}
+
+TEST(DrawdownTest, AllowsRelativeLossAboveOne) {
+    Portfolio account{100};
+    EquityCurve curve;
+    curve.append({0, account.snapshot()});
+    account.applyFill(Side::Sell, 100, 1);
+    curve.append({1, account.snapshot(200)});
+    curve.append({2, account.snapshot(250)});
+    const auto points = calculateDrawdowns(curve);
+    EXPECT_EQ(points.at(1).relative, 1.0L);
+    EXPECT_EQ(points.at(2).relative, 1.5L);
+    const auto maxima = maximumDrawdowns(curve);
+    EXPECT_EQ(maxima.relative.value().relative, 1.5L);
+}
+
+TEST(DrawdownTest, EqualLossesRetainFirstTroughAndPeak) {
+    Portfolio account{100};
+    account.applyFill(Side::Buy, 100, 1);
+    EquityCurve curve;
+    curve.append({0, account.snapshot(100)});
+    curve.append({1, account.snapshot(75)});
+    curve.append({2, account.snapshot(100)});
+    curve.append({3, account.snapshot(75)});
+    const auto maxima = maximumDrawdowns(curve);
+    EXPECT_EQ(maxima.absolute.value().timeSeconds, 1.0);
+    EXPECT_EQ(maxima.relative.value().timeSeconds, 1.0);
+    EXPECT_EQ(maxima.relative.value().peak.value().timeSeconds, 0.0);
+}
+
+TEST(DrawdownTest, RisingEquityHasMeasurableZeroMaxima) {
+    Portfolio account{100};
+    account.applyFill(Side::Buy, 100, 1);
+    EquityCurve curve;
+    curve.append({1, account.snapshot(100)});
+    curve.append({2, account.snapshot(110)});
+    const auto maxima = maximumDrawdowns(curve);
+    EXPECT_EQ(maxima.absolute.value().absoluteCents, 0.0L);
+    EXPECT_EQ(maxima.relative.value().relative, 0.0L);
+    EXPECT_EQ(maxima.relative.value().timeSeconds, 1.0);
+}
+
+TEST(DrawdownTest, UsesUnroundedFractionalPeak) {
+    Portfolio account{1};
+    account.applyFill(Side::Buy, 1, 1);
+    EquityCurve curve;
+    curve.append({0, account.snapshot(0.5L)});
+    curve.append({1, account.snapshot()});
+    curve.append({2, account.snapshot(0.125L)});
+    const auto maxima = maximumDrawdowns(curve);
+    EXPECT_EQ(maxima.relative.value().relative, 0.75L);
+    EXPECT_EQ(maxima.absolute.value().absoluteCents, 0.375L);
+}
+
+TEST(DrawdownTest, RejectsRelativeOverflowInBothCalculations) {
+    const auto tiny = std::numeric_limits<long double>::min();
+    EquityCurve curve;
+    curve.append({0, PortfolioSnapshot{0, 0, 1, 1, 0, tiny, tiny, tiny, tiny, tiny}});
+    curve.append({1, PortfolioSnapshot{0, 0, -1, 1, 0, 10, -10, -10, -10, -10}});
+    EXPECT_THROW((void)calculateDrawdowns(curve), std::overflow_error);
+    EXPECT_THROW((void)maximumDrawdowns(curve), std::overflow_error);
+    EXPECT_EQ(curve.size(), 2U);
+}
+
 } // namespace
 } // namespace riskbook
