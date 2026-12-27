@@ -39,6 +39,7 @@ add_library(riskbook_core STATIC
     src/Portfolio.cpp
     src/PortfolioLedger.cpp
     src/EquityCurve.cpp
+    src/Drawdown.cpp
     src/ExecutionExperiment.cpp
     src/StrategyExperiment.cpp
 )
@@ -119,6 +120,7 @@ if(BUILD_TESTING)
         tests/PortfolioLedgerTests.cpp
         tests/EquityObservationTests.cpp
         tests/EquityCurveTests.cpp
+        tests/DrawdownTests.cpp
         tests/ExecutionComparisonTests.cpp
         tests/ExecutionExperimentTests.cpp
         tests/StrategyExperimentTests.cpp
