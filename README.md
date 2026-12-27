@@ -32,9 +32,9 @@ transaction costs and execution completeness.
 
 | Metric | Result |
 |---|---:|
-| Automated tests | 578 |
-| C++ GoogleTest tests | 390 |
-| GoogleTest suites | 19 |
+| Automated tests | 642 |
+| C++ GoogleTest tests | 454 |
+| GoogleTest suites | 22 |
 | Python regression tests | 188 |
 | Execution strategies | 3 |
 | Largest performance benchmark | 1,000,000 events |
@@ -62,6 +62,7 @@ simulation seeds across complementary research studies.
 | [Execution Strategy Analysis](docs/execution-strategy-analysis.md) | Immediate and TWAP execution, transaction costs, statistical inference, and liquidity sensitivity |
 | [POV Execution Research](docs/pov-execution-research.md) | Volume participation, execution capacity, completion boundaries, and three-strategy sensitivity analysis |
 | [Implementation Shortfall](docs/implementation-shortfall.md) | Partial fills, opportunity costs, matched comparisons and residual valuation |
+| [Portfolio Accounting](docs/portfolio-accounting.md) | Cash, signed inventory, weighted average entry, P&L and report reconciliation |
 
 ## Implementation shortfall
 
@@ -377,6 +378,16 @@ workload characteristics, and resting order populations.
 - Arrival bid, ask, and midpoint recording
 - Partial execution and completion tracking
 
+### Portfolio Accounting
+
+Each strategy can replay its fills into an independent single-asset account.
+The ledger applies each price level, updates cash and signed inventory, and
+values the resulting position at the terminal midpoint when available.
+Only executed shares change the account. The shortfall analysis separately
+values the opportunity cost of outstanding shares.
+
+[See the C++ example and accounting rules](docs/portfolio-accounting.md#using-the-ledger)
+
 ### Transaction Cost Analysis
 
 - Volume-weighted average execution price
@@ -409,7 +420,7 @@ workload characteristics, and resting order populations.
 - Unfilled market order volume
 - Runtime accounting consistency checks
 - Processing throughput measurements
-- 390 automated C++ tests across 19 GoogleTest suites
+- 454 automated C++ tests across 22 GoogleTest suites
 - 188 Python research regression tests
 - Experimental dataset corruption detection
 - Execution capacity and participation validation
@@ -862,7 +873,7 @@ Run individual test suites.
 
 ### Test Coverage
 
-RiskBook contains 578 automated tests across the C++ simulation
+RiskBook contains 642 automated tests across the C++ simulation
 engine and Python research infrastructure.
 
 #### C++ test suites
@@ -888,7 +899,10 @@ engine and Python research infrastructure.
 | StrategyExperiment | 20 |
 | ImplementationShortfall | 24 |
 | ShortfallIntegration | 7 |
-| **Total** | **390** |
+| Portfolio | 32 |
+| PortfolioSnapshot | 15 |
+| PortfolioLedger | 17 |
+| **Total** | **454** |
 
 The C++ test suite covers order validation, FIFO priority,
 partial fills, multi-level matching, indexed cancellation,
@@ -1014,8 +1028,8 @@ Detailed methodological limitations are discussed in the
 
 ### Portfolio Accounting and Risk
 
-- Cash and inventory accounting
-- Mark-to-market profit and loss
+- Equity curves and drawdown analysis
+- Exposure and inventory limits
 - Value at Risk (VaR)
 - Expected Shortfall (ES)
 - Monte Carlo risk experiments

@@ -1,32 +1,55 @@
 # Single-asset portfolio accounting
 
-**Design proposal · Phase 53.1**
-This document defines the behavior to implement and test. The existing execution simulator remains the source of fills. The portfolio records what one simulated account owns and owes after those fills.
+RiskBook tracks one simulated account from its opening balance through each execution. It records cash and inventory in integer units and calculates cost basis, profit and loss (P&L), and equity in fractional cents.
+
+## Using the ledger
+
+This C++20 example replays the baseline POV report for seed 42 with $1 million in opening cash. Use separate ledgers for the Immediate and TWAP reports from the same run.
+
+```cpp
+#include "riskbook/PortfolioLedger.hpp"
+#include "riskbook/StrategyExperiment.hpp"
+#include <iostream>
+
+int main() {
+    const riskbook::StrategyExperiment experiment{riskbook::StrategyExperimentConfig{}};
+    const auto reports = experiment.runReports(42);
+    riskbook::PortfolioLedger account{100'000'000};
+    const auto state = account.applyReport(reports.pov);
+    std::cout << "Shares " << state.position << '\n';
+    if (state.totalPnlCents) {
+        std::cout << "Total P&L in cents " << *state.totalPnlCents << '\n';
+    } else {
+        std::cout << "No terminal valuation\n";
+    }
+}
+```
+
+[StrategyExperiment](../include/riskbook/StrategyExperiment.hpp) exposes the three reports through `runReports(seed)`. Existing callers can keep using `run(seed)` for execution metrics. These methods each run the simulation. To obtain both views from one run, calculate metrics directly from the returned reports.
 
 ## Scope and assumptions
 
 Start each independent strategy run with the same configurable, nonnegative cash balance and zero shares. Use a separate portfolio per strategy and seed. Carry state across orders only within one explicitly continuous account history.
 
-Allow negative inventory and negative cash in the first simulation model. They represent a short position and a funding requirement respectively. The model imposes no buying-power checks, borrow limits, fees, dividends, interest or margin calls. It assumes immediate settlement. These choices let the ledger record every valid execution without changing matching behavior.
+The account permits negative inventory and negative cash. They represent a short position and a funding requirement respectively. The model imposes no buying-power checks, borrow limits, fees, dividends, interest or margin calls. It assumes immediate settlement. These choices let the ledger record every valid execution without changing matching behavior.
 
 ## Ownership and data flow
 
 1. Read [ExecutionReport](../include/riskbook/ExecutionReport.hpp) in stored child order. Each [StrategyExecution](../include/riskbook/StrategyExecution.hpp) contains an [ExecutionResult](../include/riskbook/ExecutionResult.hpp).
 2. For each result, consume its trades in recorded order. Current strategy children take liquidity. Use [Trade](../include/riskbook/Trade.hpp) fields `takerSide`, `quantity` and `price` after checking that the child belongs to the account's parent order. A future maker strategy will need explicit ownership logic.
 3. Submit each owned fill once. A child may sweep several prices. A retry can request previously unfilled shares. Neither the requested quantity nor the retry itself moves cash. Exclude background trades, cancellations, resting quantities and unexecuted residuals.
-4. Keep ingestion separate from the ledger. The caller owns exactly-once delivery. A future report adapter should track a stable run, report, child and trade index for replay protection. A taker order ID alone cannot identify a fill.
-5. Validate the entire report and stage its updates before committing them. A rejected report must leave the account and replay tracking unchanged. Preserve the fixed-schedule and retry rules used by [ExecutionMetrics](../src/ExecutionMetrics.cpp).
+4. Route each complete report to the correct ledger. Use unique parent IDs and chronological, non-overlapping windows within that ledger. Adjacent windows can share an endpoint. The ledger rejects repeated parent IDs, including a replay of a zero-fill report, and duplicate child order IDs within one report. Multiple trades for one child remain valid.
+5. The ledger uses [ExecutionMetrics](../src/ExecutionMetrics.cpp) to check parent, child, scheduling and quote consistency. It checks submission order and stages the fills on a copy. A failed application leaves both the account and its replay tracking unchanged.
 
-## Proposed C++ boundary
+Replay protection is local to the ledger instance. A caller who supplies a different parent ID and window can represent the same trades as a new report. The caller must preserve report identity and strategy ownership. Direct calls to `Portfolio::applyFill` carry no identifiers and have no replay protection.
 
-| Component | Responsibility | First phase |
-| --- | --- | --- |
-| Portfolio | Own opening cash, current cash and signed position. Apply one validated fill atomically. | 53.2 |
-| Cost basis | Track weighted average entry price and cumulative realized profit and loss (P&L). | 53.3 |
-| PortfolioSnapshot | Return an immutable view of balances, valuation and P&L at a supplied mark. | 53.4 |
-| Report adapter | Validate and replay the account's fills from a complete report. | 53.5 |
+## C++ components
 
-Keep the matching engine independent of portfolio state. The initial ledger needs only opening cash, a fill operation accepting side, price and quantity, and read-only balance accessors. It must not infer trades from summary statistics.
+| Component | Responsibility |
+| --- | --- |
+| [Portfolio](../include/riskbook/Portfolio.hpp) | Apply one fill and maintain balances, average entry and cumulative realized P&L. |
+| [PortfolioSnapshot](../include/riskbook/PortfolioSnapshot.hpp) | Capture a value copy using `snapshot(markCents)` or `snapshotFromQuotes(bid, ask)`. Revaluation leaves the account unchanged. |
+| [PortfolioLedger](../include/riskbook/PortfolioLedger.hpp) | Apply a complete execution report atomically and return its terminal snapshot. |
 
 ## Cash and position
 
@@ -88,11 +111,14 @@ All money in this table is in dollars. Start with $1,000 cash and mark at $11 af
 
 The 20-share sale closes 15 long shares and opens five short shares. Only the 15 closed shares realize profit at that step. Covering the short realizes another $10.
 
-## Regression plan
+## Verification
 
-- **53.2** Check initialization, both sides, partial and multiple fills, short inventory, negative cash, invalid inputs, signed boundaries and unchanged state after failure.
-- **53.3** Check both reversal directions, partial reductions, exact closes, reopening, fractional average cost and repeated round trips.
-- **53.4** Check half-cent marks, missing marks, flat valuation, unchanged state on revaluation and the equity identity at each row above.
-- **53.5** Check empty reports, multi-level sweeps, retries, malformed later children, duplicate delivery and independent strategy runs. Reconcile the signed position to executed shares and cash to the sum of owned trade notionals.
+Run the 64 portfolio tests from a Debug build with tests enabled.
 
-Risk limits, equity time series and distributional risk estimates follow once these accounting checks pass.
+```bash
+./build-portfolio-debug/riskbook_tests --gtest_filter='PortfolioTest.*:PortfolioSnapshotTest.*:PortfolioLedgerTest.*'
+```
+
+[Portfolio tests](../tests/PortfolioTests.cpp) cover balance limits, partial closes, reversals, fractional basis, missing quotes and valuation identities. [Ledger tests](../tests/PortfolioLedgerTests.cpp) check rollback, retries, duplicate reports and reconciliation of cash and inventory against individual simulated trades for all three strategies on both sides.
+
+The simulator permits independent strategy comparisons. A series of separate seed runs does not form a continuous portfolio history.
