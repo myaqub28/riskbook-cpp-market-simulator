@@ -176,7 +176,10 @@ void writeOptional(
     }
 }
 
-void writeHeader(std::ostream& output) {
+void writeHeader(
+    std::ostream& output,
+    bool includeShortfall
+) {
     output
         << "seed,"
         << "strategy,"
@@ -199,7 +202,18 @@ void writeHeader(std::ostream& output) {
         << "execution_cost_dollars,"
         << "execution_cost_bps,"
         << "external_traded_volume,"
-        << "realized_participation_rate\n";
+        << "realized_participation_rate";
+
+    if (includeShortfall) {
+        output
+            << ",terminal_midpoint"
+            << ",opportunity_cost_dollars"
+            << ",opportunity_cost_bps"
+            << ",implementation_shortfall_dollars"
+            << ",implementation_shortfall_bps";
+    }
+
+    output << '\n';
 }
 
 void writeStrategy(
@@ -207,7 +221,8 @@ void writeStrategy(
     std::uint64_t seed,
     std::string_view strategy,
     const riskbook::ExecutionMetrics& metrics,
-    const riskbook::StrategyExperimentConfig& config
+    const riskbook::StrategyExperimentConfig& config,
+    bool includeShortfall
 ) {
     const auto& execution = config.execution;
 
@@ -254,20 +269,59 @@ void writeStrategy(
         metrics.realizedParticipationRate
     );
 
+    if (includeShortfall) {
+        output << ',';
+
+        writeOptional(
+            output,
+            metrics.terminalMidpoint
+        );
+
+        output << ',';
+
+        writeOptional(
+            output,
+            metrics.opportunityCostDollars
+        );
+
+        output << ',';
+
+        writeOptional(
+            output,
+            metrics.opportunityCostBps
+        );
+
+        output << ',';
+
+        writeOptional(
+            output,
+            metrics.implementationShortfallDollars
+        );
+
+        output << ',';
+
+        writeOptional(
+            output,
+            metrics.implementationShortfallBps
+        );
+    }
+
     output << '\n';
 }
 
 void writeComparison(
     std::ostream& output,
     const riskbook::StrategyComparison& result,
-    const riskbook::StrategyExperimentConfig& config
+    const riskbook::StrategyExperimentConfig& config,
+    bool includeShortfall
 ) {
     writeStrategy(
         output,
         result.seed,
         "Immediate",
         result.immediate,
-        config
+        config,
+        includeShortfall
     );
 
     writeStrategy(
@@ -275,7 +329,8 @@ void writeComparison(
         result.seed,
         "TWAP",
         result.twap,
-        config
+        config,
+        includeShortfall
     );
 
     writeStrategy(
@@ -283,7 +338,8 @@ void writeComparison(
         result.seed,
         "POV",
         result.pov,
-        config
+        config,
+        includeShortfall
     );
 }
 
@@ -291,18 +347,42 @@ void writeComparison(
 
 int main(int argc, char* argv[]) {
     try {
-        if (argc != 2 && argc != 3) {
+        if (argc < 2 || argc > 4) {
             std::cerr
                 << "Usage: riskbook_strategy_experiments "
                 << "<output.csv> "
                 << "[baseline|participation|boundary|"
-                << "order-size|market-activity]\n";
+                << "order-size|market-activity] "
+                << "[--shortfall]\n";
 
             return 1;
         }
 
-        const std::string_view mode =
-            argc == 3 ? argv[2] : "baseline";
+        std::string_view mode = "baseline";
+
+        bool includeShortfall = false;
+
+        if (argc >= 3) {
+            const std::string_view argument = argv[2];
+
+            if (argument == "--shortfall") {
+                includeShortfall = true;
+            } else {
+                mode = argument;
+            }
+        }
+
+        if (argc == 4) {
+            const std::string_view option = argv[3];
+
+            if (includeShortfall || option != "--shortfall") {
+                throw std::invalid_argument(
+                    "Expected an experiment mode followed by --shortfall"
+                );
+            }
+
+            includeShortfall = true;
+        }
 
         const auto configurations =
             buildConfigurations(mode);
@@ -333,7 +413,7 @@ int main(int argc, char* argv[]) {
             std::numeric_limits<long double>::max_digits10
         );
 
-        writeHeader(output);
+        writeHeader(output, includeShortfall);
 
         std::uint64_t completedExperiments = 0;
         std::uint64_t fullyCompletedTriples = 0;
@@ -344,6 +424,20 @@ int main(int argc, char* argv[]) {
         std::cout
             << "Experiment mode: "
             << mode << '\n';
+
+        std::cout
+            << "Dataset format: "
+            << (
+                includeShortfall
+                    ? "Implementation shortfall"
+                    : "Standard"
+            )
+            << '\n';
+
+        std::cout
+            << "CSV columns: "
+            << (includeShortfall ? 27 : 22)
+            << '\n';
 
         std::cout
             << "Configurations: "
@@ -382,7 +476,8 @@ int main(int argc, char* argv[]) {
                 writeComparison(
                     output,
                     result,
-                    config
+                    config,
+                    includeShortfall
                 );
 
                 ++completedExperiments;
