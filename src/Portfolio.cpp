@@ -1,5 +1,7 @@
 #include "riskbook/Portfolio.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 
@@ -38,10 +40,48 @@ void Portfolio::applyFill(Side side, Price priceCents, Quantity quantity) {
     const auto notional = priceCents * quantity;
     const bool buy = side == Side::Buy;
 
-    // Validate both balances before committing either update.
+    // Validate both balances and stage cost accounting before committing either update.
     const auto nextCash = checkedAdd(cashCents_, buy ? -notional : notional);
     const auto nextPosition = checkedAdd(position_, buy ? quantity : -quantity);
 
+    const auto price = static_cast<long double>(priceCents);
+    auto nextEntry = averageEntryCents_;
+    auto nextRealized = realizedPnlCents_;
+
+    if (position_ == 0) {
+        nextEntry = price;
+    } else {
+        // Convert first so even the minimum signed position has a safe magnitude.
+        const auto held = std::abs(static_cast<long double>(position_));
+        const auto filled = static_cast<long double>(quantity);
+        const auto entry = averageEntryCents_.value();
+        const bool wasLong = position_ > 0;
+
+        if (buy == wasLong) {
+            nextEntry = (held * entry + filled * price) / (held + filled);
+        } else {
+            const auto closed = std::min(held, filled);
+            nextRealized += closed * (wasLong ? price - entry : entry - price);
+
+            if (nextPosition == 0) {
+                nextEntry.reset();
+                // At flat, all gains are realized. Remove accumulated rounding
+                // drift using the exact cash ledger. Opening cash is nonnegative.
+                nextRealized = nextCash >= 0
+                    ? static_cast<long double>(nextCash - initialCashCents_)
+                    : static_cast<long double>(nextCash) - initialCashCents_;
+            } else if ((nextPosition > 0) != wasLong) {
+                nextEntry = price;
+            }
+        }
+    }
+
+    if (!std::isfinite(nextRealized) || (nextEntry && !std::isfinite(*nextEntry))) {
+        throw std::overflow_error("Non-finite portfolio accounting result");
+    }
+
+    averageEntryCents_ = nextEntry;
+    realizedPnlCents_ = nextRealized;
     cashCents_ = nextCash;
     position_ = nextPosition;
 }
