@@ -11,6 +11,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 namespace riskbook {
 namespace {
@@ -53,7 +54,7 @@ StrategyExperiment::StrategyExperiment(
     }
 }
 
-StrategyComparison StrategyExperiment::run(
+StrategyReports StrategyExperiment::runReports(
     std::uint64_t seed
 ) const {
     const auto& execution = config_.execution;
@@ -93,21 +94,21 @@ StrategyComparison StrategyExperiment::run(
         config_.povObservations
     };
 
-    const auto immediateReport =
+    auto immediateReport =
         immediateExecutor.execute(
             immediateMarket,
             parent,
             execution.warmupSeconds
         );
 
-    const auto twapReport =
+    auto twapReport =
         twapExecutor.execute(
             twapMarket,
             parent,
             execution.warmupSeconds
         );
 
-    const auto povReport =
+    auto povReport =
         povExecutor.execute(
             povMarket,
             parent,
@@ -124,18 +125,23 @@ StrategyComparison StrategyExperiment::run(
         povReport
     );
 
+    return {std::move(immediateReport), std::move(twapReport), std::move(povReport)};
+}
+
+StrategyComparison StrategyExperiment::run(std::uint64_t seed) const {
+    const auto reports = runReports(seed);
     StrategyComparison comparison{};
 
     comparison.seed = seed;
 
     comparison.immediate =
-        ExecutionMetrics::calculate(immediateReport);
+        ExecutionMetrics::calculate(reports.immediate);
 
     comparison.twap =
-        ExecutionMetrics::calculate(twapReport);
+        ExecutionMetrics::calculate(reports.twap);
 
     comparison.pov =
-        ExecutionMetrics::calculate(povReport);
+        ExecutionMetrics::calculate(reports.pov);
 
     return comparison;
 }
