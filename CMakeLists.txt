@@ -121,6 +121,7 @@ if(BUILD_TESTING)
         tests/EquityObservationTests.cpp
         tests/EquityCurveTests.cpp
         tests/DrawdownTests.cpp
+        tests/DrawdownValidationTests.cpp
         tests/ExecutionComparisonTests.cpp
         tests/ExecutionExperimentTests.cpp
         tests/StrategyExperimentTests.cpp
