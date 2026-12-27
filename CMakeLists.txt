@@ -116,6 +116,7 @@ if(BUILD_TESTING)
         tests/ExecutionMetricsTests.cpp
         tests/PortfolioTests.cpp
         tests/PortfolioLedgerTests.cpp
+        tests/EquityObservationTests.cpp
         tests/ExecutionComparisonTests.cpp
         tests/ExecutionExperimentTests.cpp
         tests/StrategyExperimentTests.cpp
