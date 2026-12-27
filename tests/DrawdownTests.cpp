@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <initializer_list>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -219,6 +220,104 @@ TEST(DrawdownTest, RejectsRelativeOverflowInBothCalculations) {
     EXPECT_THROW((void)calculateDrawdowns(curve), std::overflow_error);
     EXPECT_THROW((void)maximumDrawdowns(curve), std::overflow_error);
     EXPECT_EQ(curve.size(), 2U);
+}
+
+EquityCurve episodeCurve(std::initializer_list<std::optional<long double>> marks) {
+    Portfolio account{100};
+    account.applyFill(Side::Buy, 100, 1);
+    EquityCurve curve;
+    double time = 0;
+    for (const auto mark : marks) {
+        curve.append({time, account.snapshot(mark)});
+        time += 1.0;
+    }
+    return curve;
+}
+
+TEST(DrawdownTest, WorkedExampleSeparatesCompletedAndOpenDurations) {
+    Portfolio account{10000};
+    account.applyFill(Side::Buy, 10000, 1);
+    EquityCurve curve;
+    const double times[]{0, 5, 8, 12, 15, 20, 25, 30};
+    const std::optional<long double> marks[]{10000, 12000, 12000, 9000, {}, 12000, 20000, 16000};
+    for (std::size_t i = 0; i < 8; ++i) {
+        curve.append({times[i], account.snapshot(marks[i])});
+    }
+    const auto history = drawdownEpisodes(curve);
+    EXPECT_EQ(history.completed.size(), 1U);
+    const auto& first = history.completed.at(0);
+    EXPECT_EQ(first.peak.timeSeconds, 8.0);
+    EXPECT_EQ(first.firstUnderwaterSeconds, 12.0);
+    EXPECT_EQ(first.peakToTroughSeconds(), 4.0);
+    EXPECT_EQ(first.troughToRecoverySeconds(), 8.0);
+    EXPECT_EQ(first.recoverySeconds, 20.0);
+    EXPECT_EQ(first.hasMissingSamples, true);
+    EXPECT_EQ(history.longestCompletedSeconds, 12.0);
+    EXPECT_EQ(history.open.value().elapsedSeconds(), 5.0);
+    EXPECT_FALSE(history.open.value().recoverySeconds.has_value());
+    EXPECT_FALSE(history.open.value().hasMissingSamples);
+}
+
+TEST(DrawdownTest, EmptyAndRisingPathsHaveNoEpisodes) {
+    const auto empty = drawdownEpisodes(EquityCurve{});
+    EXPECT_EQ(empty.completed.size(), 0U);
+    EXPECT_FALSE(empty.open.has_value());
+    const auto rising = drawdownEpisodes(episodeCurve({{}, 10, 10, 20, {}}));
+    EXPECT_EQ(rising.completed.size(), 0U);
+    EXPECT_FALSE(rising.open.has_value());
+    EXPECT_FALSE(rising.longestCompletedSeconds.has_value());
+}
+
+TEST(DrawdownTest, FirstTiedTroughWinsAfterDeeperLoss) {
+    const auto history = drawdownEpisodes(episodeCurve({100, 90, 70, 70, 80, 100}));
+    const auto& episode = history.completed.at(0);
+    EXPECT_EQ(episode.troughSeconds, 2.0);
+    EXPECT_EQ(episode.troughEquityCents, 70.0L);
+    EXPECT_EQ(episode.troughToRecoverySeconds(), 3.0);
+}
+
+TEST(DrawdownTest, OvershootClosesAndEstablishesNewPeak) {
+    const auto history = drawdownEpisodes(episodeCurve({100, 80, 120, 110, 100, 120}));
+    EXPECT_EQ(history.completed.size(), 2U);
+    EXPECT_EQ(history.completed.at(0).peak.equityCents, 100.0L);
+    EXPECT_EQ(history.completed.at(0).recoverySeconds, 2.0);
+    EXPECT_EQ(history.completed.at(1).peak.equityCents, 120.0L);
+    EXPECT_EQ(history.completed.at(1).peak.timeSeconds, 2.0);
+    EXPECT_EQ(history.longestCompletedSeconds, 3.0);
+}
+
+TEST(DrawdownTest, TrailingGapsDoNotExtendOpenAge) {
+    const auto history = drawdownEpisodes(episodeCurve({100, 80, 90, {}, {}}));
+    EXPECT_EQ(history.open.value().elapsedSeconds(), 2.0);
+    EXPECT_EQ(history.open.value().hasMissingSamples, true);
+    EXPECT_FALSE(history.open.value().troughToRecoverySeconds().has_value());
+    EXPECT_FALSE(history.longestCompletedSeconds.has_value());
+}
+
+TEST(DrawdownTest, GapBeforeFirstObservedLossIsFlagged) {
+    const auto history = drawdownEpisodes(episodeCurve({100, {}, 90, 100, 80}));
+    EXPECT_EQ(history.completed.at(0).hasMissingSamples, true);
+    EXPECT_EQ(history.completed.at(0).firstUnderwaterSeconds, 2.0);
+    EXPECT_FALSE(history.open.value().hasMissingSamples);
+}
+
+TEST(DrawdownTest, LongOpenEpisodeDoesNotReplaceCompletedRecord) {
+    const auto history = drawdownEpisodes(episodeCurve({100, 90, 100, 90, 80, 70, 80}));
+    EXPECT_EQ(history.longestCompletedSeconds, 2.0);
+    EXPECT_EQ(history.open.value().elapsedSeconds(), 4.0);
+}
+
+TEST(DrawdownTest, NegativePeakCanRecoverAtFractionalTime) {
+    Portfolio account{0};
+    account.applyFill(Side::Sell, 100, 1);
+    EquityCurve curve;
+    curve.append({0.25, account.snapshot(110)});
+    curve.append({0.75, account.snapshot(120)});
+    curve.append({1.5, account.snapshot(110)});
+    const auto history = drawdownEpisodes(curve);
+    EXPECT_EQ(history.completed.at(0).peak.equityCents, -10.0L);
+    EXPECT_EQ(history.completed.at(0).peakToTroughSeconds(), 0.5);
+    EXPECT_EQ(history.longestCompletedSeconds, 1.25);
 }
 
 } // namespace

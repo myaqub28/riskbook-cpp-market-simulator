@@ -33,7 +33,7 @@ void visitDrawdowns(const EquityCurve& curve, Visitor visit) {
                 }
             }
         }
-        visit(DrawdownPoint{sample.timeSeconds, peak, decline, relative});
+        visit(DrawdownPoint{sample.timeSeconds, peak, decline, relative}, equity);
     }
 }
 
@@ -42,13 +42,13 @@ void visitDrawdowns(const EquityCurve& curve, Visitor visit) {
 std::vector<DrawdownPoint> calculateDrawdowns(const EquityCurve& curve) {
     std::vector<DrawdownPoint> points;
     points.reserve(curve.size());
-    visitDrawdowns(curve, [&](const DrawdownPoint& point) { points.push_back(point); });
+    visitDrawdowns(curve, [&](const DrawdownPoint& point, const auto&) { points.push_back(point); });
     return points;
 }
 
 DrawdownMaxima maximumDrawdowns(const EquityCurve& curve) {
     DrawdownMaxima maxima;
-    visitDrawdowns(curve, [&](const DrawdownPoint& point) {
+    visitDrawdowns(curve, [&](const DrawdownPoint& point, const auto&) {
         if (point.absoluteCents &&
             (!maxima.absolute || *point.absoluteCents > *maxima.absolute->absoluteCents)) {
             maxima.absolute = point;
@@ -59,6 +59,46 @@ DrawdownMaxima maximumDrawdowns(const EquityCurve& curve) {
         }
     });
     return maxima;
+}
+
+DrawdownHistory drawdownEpisodes(const EquityCurve& curve) {
+    DrawdownHistory history;
+    auto& open = history.open;
+    bool gapSincePeak = false;
+    visitDrawdowns(curve, [&](const DrawdownPoint& point, const auto& equity) {
+        if (!equity) {
+            gapSincePeak = true;
+            if (open) {
+                open->hasMissingSamples = true;
+            }
+            return;
+        }
+
+        const double time = point.timeSeconds;
+        if (*point.absoluteCents == 0.0L) {
+            if (open) {
+                open->lastMeasurableSeconds = time;
+                open->recoverySeconds = time;
+                auto& longest = history.longestCompletedSeconds;
+                if (!longest || open->elapsedSeconds() > *longest) {
+                    longest = open->elapsedSeconds();
+                }
+                history.completed.push_back(*open);
+                open.reset();
+            }
+            gapSincePeak = false;
+        } else if (!open) {
+            open = DrawdownEpisode{*point.peak, time, time, *equity, time,
+                                   std::nullopt, gapSincePeak};
+        } else {
+            open->lastMeasurableSeconds = time;
+            if (*equity < open->troughEquityCents) {
+                open->troughEquityCents = *equity;
+                open->troughSeconds = time;
+            }
+        }
+    });
+    return history;
 }
 
 } // namespace riskbook

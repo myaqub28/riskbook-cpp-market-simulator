@@ -34,4 +34,39 @@ struct DrawdownMaxima {
 // Uses the same overflow checks as calculateDrawdowns.
 [[nodiscard]] DrawdownMaxima maximumDrawdowns(const EquityCurve& curve);
 
+struct DrawdownEpisode {
+    EquityPeak peak;
+    double firstUnderwaterSeconds;
+    double troughSeconds;
+    long double troughEquityCents;
+    double lastMeasurableSeconds;
+    std::optional<double> recoverySeconds;
+    bool hasMissingSamples;
+
+    [[nodiscard]] double peakToTroughSeconds() const noexcept {
+        return troughSeconds - peak.timeSeconds;
+    }
+
+    // For an open episode, age stops at the last measurable sample.
+    [[nodiscard]] double elapsedSeconds() const noexcept {
+        return lastMeasurableSeconds - peak.timeSeconds;
+    }
+
+    [[nodiscard]] std::optional<double> troughToRecoverySeconds() const noexcept {
+        if (!recoverySeconds) {
+            return std::nullopt;
+        }
+        return *recoverySeconds - troughSeconds;
+    }
+};
+
+struct DrawdownHistory {
+    std::vector<DrawdownEpisode> completed;
+    std::optional<DrawdownEpisode> open;
+    std::optional<double> longestCompletedSeconds;
+};
+
+// Recovery is the first observed return to or above the episode peak.
+[[nodiscard]] DrawdownHistory drawdownEpisodes(const EquityCurve& curve);
+
 } // namespace riskbook
