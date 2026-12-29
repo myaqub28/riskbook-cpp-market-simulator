@@ -21,7 +21,8 @@ std::optional<RiskRejection> checkParentQuantity(
 
 // Call only after validating the side and positive requested quantity.
 std::optional<RiskRejection> checkPosition(
-    const RiskLimits& limits, Quantity held, Side side, Quantity requested
+    const RiskLimits& limits, Quantity held, Side side, Quantity requested,
+    Quantity& projected
 ) {
     using Bounds = std::numeric_limits<Quantity>;
     const bool buy = side == Side::Buy;
@@ -29,7 +30,7 @@ std::optional<RiskRejection> checkPosition(
         (!buy && held < Bounds::min() + requested)) {
         return RiskRejection{Reason::ArithmeticOverflow};
     }
-    const Quantity projected = buy ? held + requested : held - requested;
+    projected = buy ? held + requested : held - requested;
 
     // Only an increase on the destination side can create or worsen a breach.
     if (projected > 0 && projected > held && limits.maxLongPosition &&
@@ -52,15 +53,71 @@ std::optional<RiskRejection> checkPosition(
     return std::nullopt;
 }
 
+std::optional<RiskRejection> checkMark(
+    const RiskLimits& limits, std::optional<Price> mark
+) {
+    if (!limits.maxGrossExposureCents) {
+        return std::nullopt;
+    }
+    if (!mark) {
+        return RiskRejection{Reason::MissingRiskPrice};
+    }
+    if (*mark <= 0) {
+        return RiskRejection{Reason::InvalidRiskPrice};
+    }
+    return std::nullopt;
+}
+
+std::uint64_t magnitude(Quantity q) {
+    // Avoid negating the minimum signed value.
+    return q < 0 ? static_cast<std::uint64_t>(-(q + 1)) + 1
+                 : static_cast<std::uint64_t>(q);
+}
+
+// Both positions use the same validated mark, so shares determine which
+// exposure is smaller even when the current dollar value exceeds int64.
+std::optional<RiskRejection> checkExposure(
+    Quantity held, Quantity projected, Price mark, Cents cap
+) {
+    const auto shares = magnitude(projected);
+    if (shares < magnitude(held)) {
+        return std::nullopt;
+    }
+    if (shares > static_cast<std::uint64_t>(std::numeric_limits<Cents>::max() / mark)) {
+        return RiskRejection{Reason::ArithmeticOverflow};
+    }
+    const auto exposure = static_cast<Cents>(shares) * mark;
+    if (exposure > cap) {
+        return RiskRejection{Reason::GrossExposureExceeded, exposure, cap};
+    }
+    return std::nullopt;
+}
+
+std::optional<RiskRejection> checkCash(
+    Side side, Cents cash, Cents value, bool enforce
+) {
+    using Bounds = std::numeric_limits<Cents>;
+    if ((side == Side::Buy && cash < Bounds::min() + value) ||
+        (side == Side::Sell && cash > Bounds::max() - value)) {
+        return RiskRejection{Reason::ArithmeticOverflow};
+    }
+    // An empty sweep does not debit an already overdrawn account.
+    if (enforce && side == Side::Buy && value > 0 && value > cash) {
+        return RiskRejection{Reason::InsufficientCash, value, cash};
+    }
+    return std::nullopt;
+}
+
 std::optional<RiskRejection> checkNotional(
     const RiskLimits& limits,
     Quantity requested,
     Cents prior,
-    std::span<const PreviewFill> fills
+    std::span<const PreviewFill> fills,
+    Cents& value
 ) {
     constexpr auto maximum = std::numeric_limits<Cents>::max();
     Quantity remaining = requested;
-    Cents value = 0;
+    value = 0;
     for (const auto& fill : fills) {
         if (fill.quantity <= 0 || fill.quantity > remaining) {
             return RiskRejection{Reason::InvalidRequest};
@@ -102,13 +159,11 @@ PreTradeRiskManager::PreTradeRiskManager(RiskLimits limits) : limits_(limits) {
     if (!limits_.isValid()) {
         throw std::invalid_argument("Negative risk limit");
     }
-    if (limits_.maxGrossExposureCents || limits_.enforceCashBuyingPower) {
-        throw std::invalid_argument("Exposure and cash checks are not yet supported");
-    }
 }
 
 RiskDecision PreTradeRiskManager::evaluateParent(
-    const ParentOrder& parent, const Portfolio& opening
+    const ParentOrder& parent, const Portfolio& opening,
+    std::optional<Price> markCents
 ) const {
     if (!parent.isValid()) {
         return RiskDecision::parent(parent.id, RiskRejection{Reason::InvalidRequest});
@@ -116,8 +171,19 @@ RiskDecision PreTradeRiskManager::evaluateParent(
     if (auto failure = checkParentQuantity(limits_, parent.quantity)) {
         return RiskDecision::parent(parent.id, failure);
     }
-    return RiskDecision::parent(parent.id,
-        checkPosition(limits_, opening.position(), parent.side, parent.quantity));
+    Quantity projected{};
+    if (auto failure = checkPosition(limits_, opening.position(), parent.side,
+                                     parent.quantity, projected)) {
+        return RiskDecision::parent(parent.id, failure);
+    }
+    if (auto failure = checkMark(limits_, markCents)) {
+        return RiskDecision::parent(parent.id, failure);
+    }
+    if (limits_.maxGrossExposureCents) {
+        return RiskDecision::parent(parent.id, checkExposure(
+            opening.position(), projected, *markCents, *limits_.maxGrossExposureCents));
+    }
+    return RiskDecision::parent(parent.id);
 }
 
 RiskDecision PreTradeRiskManager::evaluateChild(
@@ -126,7 +192,8 @@ RiskDecision PreTradeRiskManager::evaluateChild(
     SequenceNumber attempt,
     ParentProgress progress,
     const Portfolio& current,
-    std::optional<std::span<const PreviewFill>> preview
+    std::optional<std::span<const PreviewFill>> preview,
+    std::optional<Price> markCents
 ) const {
     const auto reject = [&](Reason reason) {
         return RiskDecision::child(parent.id, attempt, RiskRejection{reason});
@@ -150,18 +217,32 @@ RiskDecision PreTradeRiskManager::evaluateChild(
             Reason::ChildQuantityExceeded, child.quantity, limits_.maxChildQuantity
         });
     }
+    Quantity projected{};
     if (auto failure = checkPosition(limits_, current.position(), child.side,
-                                     child.quantity)) {
+                                     child.quantity, projected)) {
         return RiskDecision::child(parent.id, attempt, failure);
     }
-    if (!preview) {
-        if (limits_.maxParentNotionalCents || limits_.maxChildNotionalCents) {
-            return reject(Reason::PreviewUnavailable);
-        }
-        return RiskDecision::child(parent.id, attempt);
+    if (auto failure = checkMark(limits_, markCents)) {
+        return RiskDecision::child(parent.id, attempt, failure);
     }
-    return RiskDecision::child(parent.id, attempt,
-        checkNotional(limits_, child.quantity, prior, *preview));
+    if (!preview && (limits_.maxParentNotionalCents ||
+                     limits_.maxChildNotionalCents || limits_.enforceCashBuyingPower)) {
+        return reject(Reason::PreviewUnavailable);
+    }
+    Cents value{};
+    if (preview) {
+        if (auto failure = checkNotional(limits_, child.quantity, prior, *preview, value)) {
+            return RiskDecision::child(parent.id, attempt, failure);
+        }
+    }
+    if (limits_.maxGrossExposureCents) {
+        if (auto failure = checkExposure(current.position(), projected, *markCents,
+                                         *limits_.maxGrossExposureCents)) {
+            return RiskDecision::child(parent.id, attempt, failure);
+        }
+    }
+    return RiskDecision::child(parent.id, attempt, checkCash(
+        child.side, current.cashCents(), value, limits_.enforceCashBuyingPower));
 }
 
 } // namespace riskbook

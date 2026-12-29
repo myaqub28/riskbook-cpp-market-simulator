@@ -18,11 +18,12 @@ struct Scenario {
     ScheduledOrder child{17, 0, Side::Buy, 10, 1.0};
     ParentProgress progress{};
     Portfolio account{0};
+    std::optional<Price> mark{};
 
     RiskDecision submit(std::initializer_list<PreviewFill> fills) const {
         return PreTradeRiskManager{limits}.evaluateChild(
             parent, child, 3, progress, account,
-            std::span<const PreviewFill>{fills.begin(), fills.size()});
+            std::span<const PreviewFill>{fills.begin(), fills.size()}, mark);
     }
 };
 
@@ -39,10 +40,12 @@ TEST(PreTradeRiskManagerTest, RejectsNegativeConfiguration) {
     EXPECT_THROW((void)PreTradeRiskManager{limits}, std::invalid_argument);
 }
 
-TEST(PreTradeRiskManagerTest, CannotSilentlyIgnoreAccountControls) {
-    RiskLimits limits;
-    limits.enforceCashBuyingPower = true;
-    EXPECT_THROW((void)PreTradeRiskManager{limits}, std::invalid_argument);
+TEST(PreTradeRiskManagerTest, CashControlRequiresPreview) {
+    Scenario s;
+    s.limits.enforceCashBuyingPower = true;
+    const PreTradeRiskManager manager{s.limits};
+    expectReason(manager.evaluateChild(s.parent, s.child, 0, {}, s.account),
+                 Reason::PreviewUnavailable);
 }
 
 TEST(PreTradeRiskManagerTest, InvalidParentPrecedesCap) {
@@ -339,6 +342,171 @@ TEST(PreTradeRiskManagerTest, CanReduceMinimumSignedPosition) {
     s.limits.allowShortSelling = false;
     EXPECT_TRUE(admit(s, Side::Buy, 1).approved());
     expectReason(admit(s, Side::Sell, 1), Reason::ArithmeticOverflow);
+}
+
+TEST(PreTradeRiskManagerTest, ExposureRequiresPositiveMark) {
+    Scenario s;
+    s.limits.maxGrossExposureCents = 1000;
+    expectReason(admit(s, Side::Buy, 1), Reason::MissingRiskPrice);
+    expectReason(s.submit({}), Reason::MissingRiskPrice);
+    for (Price mark : {0, -1}) {
+        s.mark = mark;
+        expectReason(s.submit({}), Reason::InvalidRiskPrice);
+        expectReason(PreTradeRiskManager{s.limits}.evaluateParent(
+            s.parent, s.account, mark), Reason::InvalidRiskPrice);
+    }
+}
+
+TEST(PreTradeRiskManagerTest, ParentExposureIncludesOpeningPosition) {
+    Scenario s;
+    s.account.applyFill(Side::Buy, 1, 5);
+    s.limits.maxGrossExposureCents = 10500;
+    const PreTradeRiskManager manager{s.limits};
+    EXPECT_TRUE(manager.evaluateParent(s.parent, s.account, 100).approved());
+    expectReason(manager.evaluateParent(s.parent, s.account, 101),
+                 Reason::GrossExposureExceeded);
+}
+
+TEST(PreTradeRiskManagerTest, RevaluesRequestedChildDespitePartialDepth) {
+    Scenario s;
+    s.limits.maxGrossExposureCents = 1000;
+    s.mark = 100;
+    EXPECT_TRUE(s.submit({{99, 1}}).approved());
+    s.mark = 101;
+    const auto result = s.submit({{99, 1}});
+    expectReason(result, Reason::GrossExposureExceeded);
+    const auto detail = result.rejection();
+    ASSERT_TRUE(detail.has_value());
+    EXPECT_EQ(detail->measured, 1010);
+    EXPECT_EQ(detail->allowed, 1000);
+}
+
+TEST(PreTradeRiskManagerTest, ShortExposureUsesAbsoluteInventory) {
+    Scenario s;
+    s.parent.side = s.child.side = Side::Sell;
+    s.mark = 100;
+    s.limits.maxGrossExposureCents = 999;
+    expectReason(s.submit({}), Reason::GrossExposureExceeded);
+}
+
+TEST(PreTradeRiskManagerTest, GrossBreachRequiresStrictReduction) {
+    Scenario s;
+    s.account.applyFill(Side::Sell, 1, 5);
+    s.mark = 100;
+    s.limits.maxGrossExposureCents = 100;
+    s.child.quantity = 9;
+    EXPECT_TRUE(s.submit({}).approved());
+    s.child.quantity = 10;
+    expectReason(s.submit({}), Reason::GrossExposureExceeded);
+    s.child.quantity = 11;
+    expectReason(s.submit({}), Reason::GrossExposureExceeded);
+}
+
+TEST(PreTradeRiskManagerTest, ZeroExposureCapAllowsClosingPosition) {
+    Scenario s;
+    s.mark = 1;
+    s.limits.maxGrossExposureCents = 0;
+    expectReason(s.submit({}), Reason::GrossExposureExceeded);
+    s.account.applyFill(Side::Sell, 1, 10);
+    EXPECT_TRUE(s.submit({}).approved());
+}
+
+TEST(PreTradeRiskManagerTest, ExposureHandlesMaximumAndOverflow) {
+    Scenario s;
+    s.mark = maximum;
+    s.limits.maxGrossExposureCents = maximum;
+    s.child.quantity = 1;
+    EXPECT_TRUE(s.submit({}).approved());
+    s.child.quantity = 2;
+    expectReason(s.submit({}), Reason::ArithmeticOverflow);
+}
+
+TEST(PreTradeRiskManagerTest, OversizedExposureCanStillBeReduced) {
+    Scenario s;
+    s.account.applyFill(Side::Sell, 1, maximum);
+    s.mark = 10;
+    s.limits.maxGrossExposureCents = 0;
+    EXPECT_TRUE(s.submit({}).approved());
+}
+
+TEST(PreTradeRiskManagerTest, MultiLevelCashMatchesPortfolioReplay) {
+    Scenario s;
+    s.account = Portfolio{1004};
+    s.limits.enforceCashBuyingPower = true;
+    EXPECT_TRUE(s.submit({{100, 6}, {101, 4}}).approved());
+    auto replay = s.account;
+    replay.applyFill(Side::Buy, 100, 6);
+    replay.applyFill(Side::Buy, 101, 4);
+    EXPECT_EQ(replay.cashCents(), 0);
+    EXPECT_EQ(replay.position(), 10);
+    EXPECT_EQ(s.account.cashCents(), 1004);
+    EXPECT_EQ(s.account.position(), 0);
+}
+
+TEST(PreTradeRiskManagerTest, OneCentShortPreservesAccount) {
+    Scenario s;
+    s.account = Portfolio{1003};
+    s.limits.enforceCashBuyingPower = true;
+    const auto result = s.submit({{100, 6}, {101, 4}});
+    expectReason(result, Reason::InsufficientCash);
+    const auto detail = result.rejection();
+    ASSERT_TRUE(detail.has_value());
+    EXPECT_EQ(detail->measured, 1004);
+    EXPECT_EQ(detail->allowed, 1003);
+    EXPECT_EQ(s.account.cashCents(), 1003);
+    EXPECT_EQ(s.account.position(), 0);
+}
+
+TEST(PreTradeRiskManagerTest, PartialSweepUsesOnlyExecutableCash) {
+    Scenario s;
+    s.account = Portfolio{200};
+    s.limits.enforceCashBuyingPower = true;
+    EXPECT_TRUE(s.submit({{100, 2}}).approved());
+    expectReason(s.submit({{100, 3}}), Reason::InsufficientCash);
+}
+
+TEST(PreTradeRiskManagerTest, SaleImprovesNegativeCash) {
+    Scenario s;
+    s.account.applyFill(Side::Buy, 100, 5);
+    s.limits.enforceCashBuyingPower = true;
+    EXPECT_TRUE(s.submit({}).approved());
+    expectReason(s.submit({{1, 1}}), Reason::InsufficientCash);
+    s.child.side = s.parent.side = Side::Sell;
+    EXPECT_TRUE(s.submit({{1, 1}}).approved());
+}
+
+TEST(PreTradeRiskManagerTest, CoverRequiresCashEvenWhenExposureFalls) {
+    Scenario s;
+    s.account.applyFill(Side::Sell, 10, 10);
+    s.mark = 11;
+    s.limits.maxGrossExposureCents = 0;
+    s.limits.enforceCashBuyingPower = true;
+    expectReason(s.submit({{11, 10}}), Reason::InsufficientCash);
+}
+
+TEST(PreTradeRiskManagerTest, CashChecksBothIntegerBoundaries) {
+    Scenario s;
+    s.account = Portfolio{maximum};
+    s.parent.side = s.child.side = Side::Sell;
+    expectReason(s.submit({{1, 1}}), Reason::ArithmeticOverflow);
+    s.account = Portfolio{0};
+    s.account.applyFill(Side::Buy, maximum, 1);
+    s.parent.side = s.child.side = Side::Buy;
+    EXPECT_TRUE(s.submit({{1, 1}}).approved());
+    expectReason(s.submit({{2, 1}}), Reason::ArithmeticOverflow);
+}
+
+TEST(PreTradeRiskManagerTest, NotionalThenExposureThenCash) {
+    Scenario s;
+    s.mark = 100;
+    s.limits.maxChildNotionalCents = 0;
+    s.limits.maxGrossExposureCents = 0;
+    s.limits.enforceCashBuyingPower = true;
+    expectReason(s.submit({{100, 1}}), Reason::ChildNotionalExceeded);
+    s.limits.maxChildNotionalCents.reset();
+    expectReason(s.submit({{100, 1}}), Reason::GrossExposureExceeded);
+    s.limits.maxGrossExposureCents.reset();
+    expectReason(s.submit({{100, 1}}), Reason::InsufficientCash);
 }
 
 } // namespace
