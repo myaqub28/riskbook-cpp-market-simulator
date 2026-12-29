@@ -131,6 +131,8 @@ if(BUILD_TESTING)
         tests/EquityReplayTests.cpp
         tests/EquityExperimentTests.cpp
         tests/PortfolioRiskTests.cpp
+        tests/RiskLimitsTests.cpp
+        tests/RiskDecisionTests.cpp
         tests/DrawdownTests.cpp
         tests/DrawdownValidationTests.cpp
         tests/ExecutionComparisonTests.cpp
