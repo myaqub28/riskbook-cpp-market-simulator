@@ -121,6 +121,7 @@ if(BUILD_TESTING)
         tests/EventGeneratorTests.cpp
         tests/ActiveOrderPoolTests.cpp
         tests/MarketSimulatorTests.cpp
+        tests/RiskSubmissionTests.cpp
         tests/TwapStrategyTests.cpp
         tests/PovStrategyTests.cpp
         tests/PovExecutorTests.cpp
