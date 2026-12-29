@@ -1,6 +1,6 @@
 # Equity history and drawdown
 
-Design specification for the single-asset [portfolio accounting](portfolio-accounting.md) engine.
+Measurement conventions and simulation results for the single-asset [portfolio accounting](portfolio-accounting.md) engine.
 
 ## What the history measures
 
@@ -84,10 +84,142 @@ recovery, with one missing sample. The second remains open after 5 seconds.
 The largest cash decline was 4000 cents at 30 seconds. The largest percentage
 decline was 25% at 12 seconds.
 
-## Verification plan
+## Accounting checks
 
 Replay the example and check every prefix against an independent calculation.
 Cover empty histories, repeated peaks and troughs, missing opening and terminal
 marks, flat accounts, shorts, fractional cents, negative equity and rejected
 appends. Verify that each strategy's final observation reconciles to its ledger
 and that enabling sampling preserves execution results and existing CSV outputs.
+
+## Portfolio risk during execution
+
+![Baseline drawdown, large-order fills, sampling and side differences](figures/equity_overview.png)
+
+For 10,000-share buys, all three strategies filled every order. TWAP had
+the lowest mean observed maximum drawdown. For 50,000-share buys, POV
+had the lowest observed mean maximum drawdown but filled only 31.3% of
+the requested quantity on average. The strategies took on very different
+positions. A smaller decline alone does not establish better execution.
+
+### Experimental design
+
+The size study uses nine order sizes from 100 to 50,000 shares, two sides,
+three strategies and 100 matched simulation seeds per setting. This produces
+5,400 strategy paths. Reusing a seed across strategies supports paired
+comparisons. The paths can diverge as each strategy changes the book.
+
+Each account starts with $2 million. The export records opening equity,
+then 121 observations from simulation second 60 through 180 inclusive.
+Plots measure elapsed execution time from second 60. The opening observation
+still contributes to the high-water mark. The one-second study therefore
+contains 658,800 history rows. Sampling sensitivity reuses the 10,000-share
+buy setting and should not be counted as independent replication.
+
+### Baseline and inventory
+
+| Strategy | Mean maximum drawdown for 10,000-share buys | Mean fill for 50,000-share buys | Mean inventory as % of 50,000 shares |
+|---|---:|---:|---:|
+| Immediate | $746.18 | 56.1% | 56.1% |
+| TWAP | $538.76 | 100.0% | 54.2% |
+| POV | $604.17 | 31.3% | 14.3% |
+
+At each second, the path chart averages the drawdowns measured against
+each account's own peak. The maximum drawdown comparison instead takes
+each path's maximum first. Different accounts can reach their troughs at
+different times. For 10,000-share buys, Immediate exceeded TWAP by $207.42
+on average and POV exceeded TWAP by $65.41.
+
+![Mean inventory and drawdown at each execution second](figures/equity_baseline_paths.png)
+
+![Maximum drawdown and seed-paired differences for the baseline](figures/equity_baseline_drawdown.png)
+
+Time-weighted inventory sums absolute post-trade shares held over the
+120 one-second intervals and divides by 120 times the requested quantity.
+The terminal fill contributes to final inventory but has no holding time.
+Fill measures the executed fraction. Completion requires every share.
+
+At 25,000 shares, 9 Immediate buy paths and 10 Immediate sell paths had
+missing valuations. At 50,000 shares, all Immediate paths on both sides
+had gaps. An observed maximum can miss a deeper decline during a gap.
+POV completed no orders at either of these sizes on either side.
+
+![Observed maximum drawdown by order size and side](figures/equity_sizes_drawdown.png)
+
+![Time-weighted inventory and final fills](figures/equity_sizes_exposure.png)
+
+### Sampling and direction
+
+For the same 10,000-share buy setting, measuring TWAP every ten seconds
+gave $395.13 in mean maximum drawdown versus $565.49 every quarter second.
+The $170.35 paired reduction uses unrounded estimates. The finest tested
+grid can still miss intrainterval movements. The displayed intervals are
+equally spaced categories, so line slopes do not measure change per second.
+
+![Mean drawdowns and reductions from the quarter-second grid](figures/equity_sampling.png)
+
+For each strategy and size, subtract the sell result from the buy result
+within seed. None of the 27 maximum dollar drawdown tests reached the 5%
+threshold after Holm adjustment. This does not establish buy–sell equivalence.
+The two panels use different vertical scales.
+
+![Buy minus sell estimates with paired intervals](figures/equity_sides.png)
+
+### Interpreting the paired comparisons
+
+For each side and size, compare the three strategy pairs using the first
+strategy's maximum dollar drawdown minus the second's within each seed.
+The primary analysis includes partial fills and uses available marks.
+Two-sided paired t tests with Holm adjustment across 54 comparisons
+detected differences in 46 at the 5% level. The 27 directional tests form
+a separate family. Pointwise 95% intervals do not provide simultaneous
+coverage across all settings.
+
+The robustness analysis also computes medians, Student's t intervals,
+percentile intervals from 10,000 resamples of paired differences (PCG64
+seed 53616) and the range of means after omitting one pair at a time.
+The two sensitivity subsets answer separate questions. Joint completion
+requires both orders to fill. Gap-free coverage requires both histories
+to have all marks. Empty subsets have no estimate.
+
+| Pairs retained per comparison | All pairs | Jointly completed | Gap-free |
+|---|---:|---:|---:|
+| 100 | 54 | 42 | 46 |
+| 1 to 99 | 0 | 2 | 4 |
+| 0 | 0 | 10 | 4 |
+
+![Adjusted strategy comparisons and coverage counts](figures/equity_robustness.png)
+
+For 50,000-share buys, the Immediate versus TWAP cell reads 0 / 0.
+All 100 matched pairs enter the primary test, yet none qualify for
+either sensitivity subset. At the same size, TWAP versus POV reads
+0 / 100 because every pair has full valuation coverage even though
+POV never completed. These results describe the synthetic market and
+its valuation rules. They cannot establish executable liquidation prices
+or a strategy ranking at equal exposure.
+
+## Reproduce the figures
+
+Run from the repository root in Bash with CMake, a C++20 compiler, GNU
+coreutils and a Python environment containing NumPy, SciPy and Matplotlib.
+The following commands use a single-configuration Linux build.
+
+```bash
+cmake -S . -B build-equity -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+cmake --build build-equity --target riskbook_equity_export --parallel 2
+bash scripts/reproduce_equity.sh ./build-equity/riskbook_equity_export
+```
+
+The script prints a fresh temporary directory and leaves tracked figures
+untouched. Each order-size folder contains equity.csv and risk.csv.
+The exposure directory contains path-level measurements, group summaries
+and paired differences. The analysis directory contains the directional
+and robustness tables. The sampling directory contains the six grids.
+The figures directory holds eight PNG and eight SVG files.
+
+The script checks the order-size manifests, reconciles comparisons and
+checks row counts, PNG signatures and SVG document roots. To verify the
+generated files later, run `sha256sum --check SHA256SUMS` inside the
+printed directory. A manifest checks integrity against that run. Compare
+the manifests from two fresh runs to test repeatability. Compiler, numerical
+library, font and rendering differences can change file hashes across systems.
