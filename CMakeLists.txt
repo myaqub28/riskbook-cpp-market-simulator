@@ -38,6 +38,11 @@ add_library(riskbook_core STATIC
     src/ExecutionMetrics.cpp
     src/Portfolio.cpp
     src/PortfolioLedger.cpp
+    src/EquityCurve.cpp
+    src/EquityReplay.cpp
+    src/EquityExperiment.cpp
+    src/PortfolioRisk.cpp
+    src/Drawdown.cpp
     src/ExecutionExperiment.cpp
     src/StrategyExperiment.cpp
 )
@@ -74,6 +79,11 @@ riskbook_add_application(
     riskbook_compare_strategies
     app/compare_strategies.cpp
 )
+riskbook_add_application(
+    riskbook_equity_export
+    app/export_equity.cpp
+)
+
 riskbook_add_application(
     riskbook_strategy_experiments
     app/run_strategy_experiments.cpp
@@ -116,6 +126,13 @@ if(BUILD_TESTING)
         tests/ExecutionMetricsTests.cpp
         tests/PortfolioTests.cpp
         tests/PortfolioLedgerTests.cpp
+        tests/EquityObservationTests.cpp
+        tests/EquityCurveTests.cpp
+        tests/EquityReplayTests.cpp
+        tests/EquityExperimentTests.cpp
+        tests/PortfolioRiskTests.cpp
+        tests/DrawdownTests.cpp
+        tests/DrawdownValidationTests.cpp
         tests/ExecutionComparisonTests.cpp
         tests/ExecutionExperimentTests.cpp
         tests/StrategyExperimentTests.cpp

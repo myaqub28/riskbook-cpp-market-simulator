@@ -252,6 +252,10 @@ jobs:
             done
           done
 
+      - name: Reproduce equity research and verify figure repeatability
+        shell: bash
+        run: bash scripts/check_equity_ci.sh ./build/riskbook_equity_export
+
       - name: Check tracked research artifacts
         run: |
           git diff --exit-code -- data/experiments docs/figures

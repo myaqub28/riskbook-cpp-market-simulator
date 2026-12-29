@@ -7,8 +7,8 @@
 ![Testing](https://img.shields.io/badge/Testing-GoogleTest-4285F4)
 
 **A C++20 market microstructure simulator for investigating
-order matching, liquidity, algorithmic execution, and
-transaction costs.**
+order matching, liquidity, algorithmic execution, transaction
+costs and portfolio drawdown.**
 
 RiskBook implements a single-asset continuous limit order book
 with price-time priority, stochastic market events, partial
@@ -26,16 +26,16 @@ inference, and financial visualization.
 
 The project investigates how execution scheduling, market
 activity, participation constraints, and parent order size affect
-transaction costs and execution completeness.
+transaction costs, execution completeness and portfolio risk.
 
 ## Project Highlights
 
 | Metric | Result |
 |---|---:|
-| Automated tests | 642 |
-| C++ GoogleTest tests | 454 |
-| GoogleTest suites | 22 |
-| Python regression tests | 188 |
+| Automated tests | 752 |
+| C++ GoogleTest tests | 519 |
+| GoogleTest suites | 29 |
+| Python regression tests | 233 |
 | Execution strategies | 3 |
 | Largest performance benchmark | 1,000,000 events |
 | Measured speedup at one million events | 59.78× |
@@ -45,7 +45,8 @@ transaction costs and execution completeness.
 | Three-strategy experimental configurations | 60 |
 | Matched seeds per configuration | 100 |
 | Bootstrap resamples | 10,000 |
-| Research figures | 76 |
+| Portfolio paths in the order-size study | 5,400 |
+| Research figures | 84 |
 
 Performance measurements were collected on a single hardware
 configuration. Execution research uses synthetic market data
@@ -63,6 +64,29 @@ simulation seeds across complementary research studies.
 | [POV Execution Research](docs/pov-execution-research.md) | Volume participation, execution capacity, completion boundaries, and three-strategy sensitivity analysis |
 | [Implementation Shortfall](docs/implementation-shortfall.md) | Partial fills, opportunity costs, matched comparisons and residual valuation |
 | [Portfolio Accounting](docs/portfolio-accounting.md) | Cash, signed inventory, weighted average entry, P&L and report reconciliation |
+| [Equity History and Drawdown](docs/equity-drawdown.md) | Portfolio paths, inventory exposure, sampling sensitivity and paired drawdown comparisons |
+
+## Portfolio risk during execution
+
+How much does a portfolio fall from its previous peak while an order fills?
+RiskBook replays each strategy in a separate account and measures drawdown
+against that account’s running equity peak. The order-size study covers
+nine sizes, both trading directions and 100 matched seeds per setting.
+
+![Portfolio drawdown, final fills, sampling sensitivity and buy–sell differences](docs/figures/equity_overview.png)
+
+For 10,000-share buys, all three strategies completed every order.
+With one-second observations, TWAP's mean maximum drawdown was $538.76,
+compared with $604.17 for POV and $746.18 for Immediate.
+
+At 50,000 shares, POV filled only 31.3% of the requested buy quantity on
+average. TWAP filled 100%. A lower drawdown can reflect less inventory
+at risk. Sampling matters too. For 10,000-share buys, switching from
+quarter-second to ten-second observations reduced TWAP's measured mean
+maximum drawdown by $170.35 on the same simulated paths.
+
+The [research report](docs/equity-drawdown.md) explains how partial fills
+and missing valuations affect the [54 paired comparisons](docs/figures/equity_robustness.png).
 
 ## Implementation shortfall
 
@@ -388,6 +412,13 @@ values the opportunity cost of outstanding shares.
 
 [See the C++ example and accounting rules](docs/portfolio-accounting.md#using-the-ledger)
 
+### Equity History and Drawdown
+
+- Record chronological snapshots with explicit valuation coverage
+- Track absolute and relative drawdowns with independent peaks and troughs
+- Measure observed recovery times and the age of unrecovered declines
+- Reconcile replayed portfolio balances against execution reports
+
 ### Transaction Cost Analysis
 
 - Volume-weighted average execution price
@@ -420,8 +451,8 @@ values the opportunity cost of outstanding shares.
 - Unfilled market order volume
 - Runtime accounting consistency checks
 - Processing throughput measurements
-- 454 automated C++ tests across 22 GoogleTest suites
-- 188 Python research regression tests
+- 519 automated C++ tests across 29 GoogleTest suites
+- 233 Python research regression tests
 - Experimental dataset corruption detection
 - Execution capacity and participation validation
 - Deterministic statistical reproduction checks
@@ -535,6 +566,7 @@ results above aggregate observations across 100 baseline seeds.
 | `riskbook_experiments` | Baseline execution experiments |
 | `riskbook_order_size_sensitivity` | Order quantity sensitivity |
 | `riskbook_market_activity` | Market activity and duration sensitivity |
+| `riskbook_equity_export` | Sample account histories and export portfolio risk summaries |
 
 ### Three-Strategy Execution Experiments
 
@@ -601,6 +633,22 @@ random seed 42.
 | Final spread | $0.01 |
 
 All implemented runtime accounting checks passed.
+
+## Reproducing the Portfolio Risk Research
+
+From the repository root, activate a Python environment containing NumPy,
+SciPy and Matplotlib. On Linux, build the exporter and run the study.
+
+```bash
+cmake -S . -B build-equity -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+cmake --build build-equity --target riskbook_equity_export --parallel 2
+bash scripts/reproduce_equity.sh ./build-equity/riskbook_equity_export
+```
+
+The script prints a fresh temporary directory containing validated CSVs,
+eight figures in PNG and SVG formats, and a SHA-256 manifest. It leaves
+tracked figures unchanged. See the [reproduction guide](docs/equity-drawdown.md#reproduce-the-figures)
+for output locations and integrity checks.
 
 ## Reproducing the Execution Research
 
@@ -744,6 +792,10 @@ Cancellation events select uniformly among eligible active orders.
 | `ExecutionComparison` | Paired strategy comparisons and savings |
 | `ExecutionExperiment` | Reproducible execution experiment orchestration |
 | `StrategyExperiment` | Matched Immediate, TWAP, and POV simulation experiments |
+| `Portfolio` and `PortfolioLedger` | Account for executed trades and reject duplicate reports |
+| `EquityObservation` and `EquityCurve` | Store timestamped portfolio valuations and track coverage |
+| `DrawdownHistory` | Represent declines, troughs and recoveries |
+| `PortfolioRisk` | Summarize drawdown and valuation coverage for one account |
 
 ### Execution Research Pipeline
 
@@ -873,7 +925,7 @@ Run individual test suites.
 
 ### Test Coverage
 
-RiskBook contains 642 automated tests across the C++ simulation
+RiskBook contains 752 automated tests across the C++ simulation
 engine and Python research infrastructure.
 
 #### C++ test suites
@@ -902,7 +954,14 @@ engine and Python research infrastructure.
 | Portfolio | 32 |
 | PortfolioSnapshot | 15 |
 | PortfolioLedger | 17 |
-| **Total** | **454** |
+| EquityObservation | 8 |
+| EquityCurve | 8 |
+| Drawdown | 24 |
+| DrawdownValidation | 5 |
+| PortfolioRisk | 8 |
+| EquityReplay | 6 |
+| EquityExperiment | 6 |
+| **Total** | **519** |
 
 The C++ test suite covers order validation, FIFO priority,
 partial fills, multi-level matching, indexed cancellation,
@@ -923,7 +982,13 @@ execution accounting, and transaction cost calculations.
 | Shortfall sensitivity | 8 |
 | Completion selection | 7 |
 | Residual benchmarks | 7 |
-| **Total** | **188** |
+| Equity validation and analysis | 12 |
+| Equity order-size experiments | 5 |
+| Buy–sell comparisons | 7 |
+| Sampling sensitivity | 6 |
+| Inventory exposure | 8 |
+| Drawdown robustness | 7 |
+| **Total** | **233** |
 
 The Python regression suite verifies experimental consistency,
 deliberately corrupted datasets, matched observations,
@@ -1012,8 +1077,9 @@ experiments, see the
 - Terminal midpoints may be missing or unavailable as executable prices
 - Residual cost scenarios hold fills fixed and omit forced liquidation impact
 
-The current execution research evaluates buy-side parent orders
-under controlled synthetic market conditions.
+The execution cost studies focus on buy orders. The portfolio order-size
+study includes buys and sells. Missing marks and time between observations
+can hide declines, and incomplete fills change the exposure being compared.
 
 Detailed methodological limitations are discussed in the
 [execution strategy analysis](docs/execution-strategy-analysis.md).
@@ -1028,7 +1094,6 @@ Detailed methodological limitations are discussed in the
 
 ### Portfolio Accounting and Risk
 
-- Equity curves and drawdown analysis
 - Exposure and inventory limits
 - Value at Risk (VaR)
 - Expected Shortfall (ES)
