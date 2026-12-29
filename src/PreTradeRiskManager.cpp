@@ -9,6 +9,49 @@ namespace {
 using Reason = RiskRejectionReason;
 using Cents = std::int64_t;
 
+std::optional<RiskRejection> checkParentQuantity(
+    const RiskLimits& limits, Quantity quantity
+) {
+    if (limits.maxParentQuantity && quantity > *limits.maxParentQuantity) {
+        return RiskRejection{Reason::ParentQuantityExceeded, quantity,
+                             limits.maxParentQuantity};
+    }
+    return std::nullopt;
+}
+
+// Call only after validating the side and positive requested quantity.
+std::optional<RiskRejection> checkPosition(
+    const RiskLimits& limits, Quantity held, Side side, Quantity requested
+) {
+    using Bounds = std::numeric_limits<Quantity>;
+    const bool buy = side == Side::Buy;
+    if ((buy && held > Bounds::max() - requested) ||
+        (!buy && held < Bounds::min() + requested)) {
+        return RiskRejection{Reason::ArithmeticOverflow};
+    }
+    const Quantity projected = buy ? held + requested : held - requested;
+
+    // Only an increase on the destination side can create or worsen a breach.
+    if (projected > 0 && projected > held && limits.maxLongPosition &&
+        projected > *limits.maxLongPosition) {
+        return RiskRejection{Reason::LongPositionExceeded, projected,
+                             limits.maxLongPosition};
+    }
+    const auto cap = limits.effectiveShortLimit();
+    if (projected < 0 && projected < held && cap && projected < -*cap) {
+        // The magnitude of INT64_MIN cannot fit in a signed diagnostic.
+        std::optional<Quantity> magnitude;
+        if (projected != Bounds::min()) {
+            magnitude = -projected;
+        }
+        return RiskRejection{limits.allowShortSelling
+                                 ? Reason::ShortPositionExceeded
+                                 : Reason::ShortSellingDisabled,
+                             magnitude, cap};
+    }
+    return std::nullopt;
+}
+
 std::optional<RiskRejection> checkNotional(
     const RiskLimits& limits,
     Quantity requested,
@@ -59,23 +102,22 @@ PreTradeRiskManager::PreTradeRiskManager(RiskLimits limits) : limits_(limits) {
     if (!limits_.isValid()) {
         throw std::invalid_argument("Negative risk limit");
     }
-    // Fail closed until an account-aware evaluator is available.
-    if (limits_.maxLongPosition || limits_.effectiveShortLimit() ||
-        limits_.maxGrossExposureCents || limits_.enforceCashBuyingPower) {
-        throw std::invalid_argument("Account limits require portfolio evaluation");
+    if (limits_.maxGrossExposureCents || limits_.enforceCashBuyingPower) {
+        throw std::invalid_argument("Exposure and cash checks are not yet supported");
     }
 }
 
-RiskDecision PreTradeRiskManager::evaluateParent(const ParentOrder& parent) const {
+RiskDecision PreTradeRiskManager::evaluateParent(
+    const ParentOrder& parent, const Portfolio& opening
+) const {
     if (!parent.isValid()) {
         return RiskDecision::parent(parent.id, RiskRejection{Reason::InvalidRequest});
     }
-    if (limits_.maxParentQuantity && parent.quantity > *limits_.maxParentQuantity) {
-        return RiskDecision::parent(parent.id, RiskRejection{
-            Reason::ParentQuantityExceeded, parent.quantity, limits_.maxParentQuantity
-        });
+    if (auto failure = checkParentQuantity(limits_, parent.quantity)) {
+        return RiskDecision::parent(parent.id, failure);
     }
-    return RiskDecision::parent(parent.id);
+    return RiskDecision::parent(parent.id,
+        checkPosition(limits_, opening.position(), parent.side, parent.quantity));
 }
 
 RiskDecision PreTradeRiskManager::evaluateChild(
@@ -83,6 +125,7 @@ RiskDecision PreTradeRiskManager::evaluateChild(
     const ScheduledOrder& child,
     SequenceNumber attempt,
     ParentProgress progress,
+    const Portfolio& current,
     std::optional<std::span<const PreviewFill>> preview
 ) const {
     const auto reject = [&](Reason reason) {
@@ -97,14 +140,19 @@ RiskDecision PreTradeRiskManager::evaluateChild(
         child.quantity > parent.quantity - filled) {
         return reject(Reason::InvalidRequest);
     }
-    const auto admission = evaluateParent(parent);
-    if (!admission.approved()) {
-        return RiskDecision::child(parent.id, attempt, admission.rejection());
+    // The current position already includes earlier fills. Reapplying the
+    // full parent quantity here would double-count those shares.
+    if (auto failure = checkParentQuantity(limits_, parent.quantity)) {
+        return RiskDecision::child(parent.id, attempt, failure);
     }
     if (limits_.maxChildQuantity && child.quantity > *limits_.maxChildQuantity) {
         return RiskDecision::child(parent.id, attempt, RiskRejection{
             Reason::ChildQuantityExceeded, child.quantity, limits_.maxChildQuantity
         });
+    }
+    if (auto failure = checkPosition(limits_, current.position(), child.side,
+                                     child.quantity)) {
+        return RiskDecision::child(parent.id, attempt, failure);
     }
     if (!preview) {
         if (limits_.maxParentNotionalCents || limits_.maxChildNotionalCents) {

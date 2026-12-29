@@ -17,10 +17,11 @@ struct Scenario {
     ParentOrder parent{17, Side::Buy, 100};
     ScheduledOrder child{17, 0, Side::Buy, 10, 1.0};
     ParentProgress progress{};
+    Portfolio account{0};
 
     RiskDecision submit(std::initializer_list<PreviewFill> fills) const {
         return PreTradeRiskManager{limits}.evaluateChild(
-            parent, child, 3, progress,
+            parent, child, 3, progress, account,
             std::span<const PreviewFill>{fills.begin(), fills.size()});
     }
 };
@@ -40,7 +41,7 @@ TEST(PreTradeRiskManagerTest, RejectsNegativeConfiguration) {
 
 TEST(PreTradeRiskManagerTest, CannotSilentlyIgnoreAccountControls) {
     RiskLimits limits;
-    limits.allowShortSelling = false;
+    limits.enforceCashBuyingPower = true;
     EXPECT_THROW((void)PreTradeRiskManager{limits}, std::invalid_argument);
 }
 
@@ -48,7 +49,7 @@ TEST(PreTradeRiskManagerTest, InvalidParentPrecedesCap) {
     Scenario s;
     s.limits.maxParentQuantity = 0;
     s.parent.id = 0;
-    expectReason(PreTradeRiskManager{s.limits}.evaluateParent(s.parent),
+    expectReason(PreTradeRiskManager{s.limits}.evaluateParent(s.parent, s.account),
                  Reason::InvalidRequest);
 }
 
@@ -56,9 +57,9 @@ TEST(PreTradeRiskManagerTest, ParentAcceptsEqualityAndRejectsExcess) {
     Scenario s;
     s.limits.maxParentQuantity = 100;
     const PreTradeRiskManager manager{s.limits};
-    EXPECT_TRUE(manager.evaluateParent(s.parent).approved());
+    EXPECT_TRUE(manager.evaluateParent(s.parent, s.account).approved());
     ++s.parent.quantity;
-    expectReason(manager.evaluateParent(s.parent), Reason::ParentQuantityExceeded);
+    expectReason(manager.evaluateParent(s.parent, s.account), Reason::ParentQuantityExceeded);
 }
 
 TEST(PreTradeRiskManagerTest, SlicingCannotBypassParentCap) {
@@ -118,14 +119,14 @@ TEST(PreTradeRiskManagerTest, QuantityOnlyChecksNeedNoDepth) {
     Scenario s;
     s.limits.maxChildQuantity = 10;
     const PreTradeRiskManager manager{s.limits};
-    EXPECT_TRUE(manager.evaluateChild(s.parent, s.child, 0, {}).approved());
+    EXPECT_TRUE(manager.evaluateChild(s.parent, s.child, 0, {}, s.account).approved());
 }
 
 TEST(PreTradeRiskManagerTest, UnknownDepthDiffersFromEmptyBook) {
     Scenario s;
     s.limits.maxChildNotionalCents = 0;
     const PreTradeRiskManager manager{s.limits};
-    expectReason(manager.evaluateChild(s.parent, s.child, 0, {}),
+    expectReason(manager.evaluateChild(s.parent, s.child, 0, {}, s.account),
                  Reason::PreviewUnavailable);
     EXPECT_TRUE(s.submit({}).approved());
     expectReason(s.submit({{1, 1}}), Reason::ChildNotionalExceeded);
@@ -191,6 +192,153 @@ TEST(PreTradeRiskManagerTest, RejectsParentAdditionOverflow) {
     Scenario s;
     s.progress = {1, maximum};
     expectReason(s.submit({{1, 1}}), Reason::ArithmeticOverflow);
+}
+
+RiskDecision admit(const Scenario& s, Side side, Quantity quantity) {
+    return PreTradeRiskManager{s.limits}.evaluateParent(
+        ParentOrder{17, side, quantity}, s.account);
+}
+
+TEST(PreTradeRiskManagerTest, LongLimitIncludesOpeningInventory) {
+    Scenario s;
+    s.limits.maxLongPosition = 100;
+    s.account.applyFill(Side::Buy, 1, 90);
+    EXPECT_TRUE(admit(s, Side::Buy, 10).approved());
+    const auto result = admit(s, Side::Buy, 11);
+    expectReason(result, Reason::LongPositionExceeded);
+    const auto rejection = result.rejection();
+    ASSERT_TRUE(rejection.has_value());
+    EXPECT_EQ(rejection->measured, 101);
+    EXPECT_EQ(rejection->allowed, 100);
+}
+
+TEST(PreTradeRiskManagerTest, ShortLimitReportsPositiveMagnitude) {
+    Scenario s;
+    s.limits.maxShortPosition = 20;
+    s.account.applyFill(Side::Sell, 1, 10);
+    EXPECT_TRUE(admit(s, Side::Sell, 10).approved());
+    const auto result = admit(s, Side::Sell, 11);
+    expectReason(result, Reason::ShortPositionExceeded);
+    const auto rejection = result.rejection();
+    ASSERT_TRUE(rejection.has_value());
+    EXPECT_EQ(rejection->measured, 21);
+    EXPECT_EQ(rejection->allowed, 20);
+}
+
+TEST(PreTradeRiskManagerTest, ZeroCapsPreventOpeningEitherSide) {
+    Scenario s;
+    s.limits.maxLongPosition = 0;
+    s.limits.maxShortPosition = 0;
+    expectReason(admit(s, Side::Buy, 1), Reason::LongPositionExceeded);
+    expectReason(admit(s, Side::Sell, 1), Reason::ShortPositionExceeded);
+}
+
+TEST(PreTradeRiskManagerTest, ShortBanAllowsClosingLongOnlyToFlat) {
+    Scenario s;
+    s.limits.allowShortSelling = false;
+    s.limits.maxShortPosition = 100;
+    s.account.applyFill(Side::Buy, 1, 5);
+    EXPECT_TRUE(admit(s, Side::Sell, 5).approved());
+    expectReason(admit(s, Side::Sell, 6), Reason::ShortSellingDisabled);
+}
+
+TEST(PreTradeRiskManagerTest, ShortBanAllowsCoveringExistingShort) {
+    Scenario s;
+    s.account.applyFill(Side::Sell, 1, 30);
+    s.limits.allowShortSelling = false;
+    EXPECT_TRUE(admit(s, Side::Buy, 5).approved());
+    EXPECT_TRUE(admit(s, Side::Buy, 30).approved());
+    expectReason(admit(s, Side::Sell, 1), Reason::ShortSellingDisabled);
+}
+
+TEST(PreTradeRiskManagerTest, ReducesLongBreachAndChecksNewShort) {
+    Scenario s;
+    s.account.applyFill(Side::Buy, 1, 1200);
+    s.limits.maxLongPosition = 1000;
+    s.limits.maxShortPosition = 50;
+    EXPECT_TRUE(admit(s, Side::Sell, 100).approved());
+    EXPECT_TRUE(admit(s, Side::Sell, 1250).approved());
+    expectReason(admit(s, Side::Sell, 1251), Reason::ShortPositionExceeded);
+    expectReason(admit(s, Side::Buy, 1), Reason::LongPositionExceeded);
+}
+
+TEST(PreTradeRiskManagerTest, ReducesShortBreachAndChecksNewLong) {
+    Scenario s;
+    s.account.applyFill(Side::Sell, 1, 1200);
+    s.limits.maxShortPosition = 1000;
+    s.limits.maxLongPosition = 50;
+    EXPECT_TRUE(admit(s, Side::Buy, 100).approved());
+    EXPECT_TRUE(admit(s, Side::Buy, 1250).approved());
+    expectReason(admit(s, Side::Buy, 1251), Reason::LongPositionExceeded);
+    expectReason(admit(s, Side::Sell, 1), Reason::ShortPositionExceeded);
+}
+
+TEST(PreTradeRiskManagerTest, DoesNotDoubleCountEarlierFills) {
+    Scenario s;
+    s.limits.maxLongPosition = 100;
+    s.account.applyFill(Side::Buy, 10, 90);
+    s.progress = {90, 900};
+    EXPECT_TRUE(s.submit({{10, 10}}).approved());
+}
+
+TEST(PreTradeRiskManagerTest, ChildUsesRequestedSharesBeforeDepth) {
+    Scenario s;
+    s.limits.maxLongPosition = 9;
+    s.limits.maxChildNotionalCents = 1;
+    const auto result = s.submit({{10, 1}});
+    expectReason(result, Reason::LongPositionExceeded);
+    EXPECT_EQ(result.childAttempt(), 3U);
+}
+
+TEST(PreTradeRiskManagerTest, ChildQuantityPrecedesPosition) {
+    Scenario s;
+    s.limits.maxChildQuantity = 9;
+    s.limits.maxLongPosition = 0;
+    expectReason(s.submit({}), Reason::ChildQuantityExceeded);
+}
+
+TEST(PreTradeRiskManagerTest, RejectedSellLeavesAccountUnchanged) {
+    Scenario s;
+    s.parent.side = s.child.side = Side::Sell;
+    s.limits.allowShortSelling = false;
+    s.account.applyFill(Side::Buy, 100, 4);
+    const auto before = s.account.snapshot(101);
+    expectReason(s.submit({{100, 10}}), Reason::ShortSellingDisabled);
+    EXPECT_EQ(s.account.position(), before.position);
+    EXPECT_EQ(s.account.cashCents(), before.cashCents);
+    EXPECT_EQ(s.account.averageEntryCents(), before.averageEntryCents);
+    EXPECT_EQ(s.account.realizedPnlCents(), before.realizedPnlCents);
+}
+
+TEST(PreTradeRiskManagerTest, LongOverflowIsRejectedBeforeAddition) {
+    Scenario s;
+    s.account.applyFill(Side::Buy, 1, maximum - 1);
+    EXPECT_TRUE(admit(s, Side::Buy, 1).approved());
+    expectReason(admit(s, Side::Buy, 2), Reason::ArithmeticOverflow);
+}
+
+TEST(PreTradeRiskManagerTest, MinimumPositionHasNoSignedMagnitude) {
+    Scenario s;
+    s.account.applyFill(Side::Sell, 1, maximum);
+    s.limits.maxShortPosition = maximum;
+    const auto result = admit(s, Side::Sell, 1);
+    expectReason(result, Reason::ShortPositionExceeded);
+    const auto rejection = result.rejection();
+    ASSERT_TRUE(rejection.has_value());
+    EXPECT_FALSE(rejection->measured.has_value());
+    EXPECT_EQ(rejection->allowed, maximum);
+    expectReason(admit(s, Side::Sell, 2), Reason::ArithmeticOverflow);
+}
+
+TEST(PreTradeRiskManagerTest, CanReduceMinimumSignedPosition) {
+    Scenario s;
+    s.account.applyFill(Side::Buy, 3, 1);
+    s.account.applyFill(Side::Sell, 1, maximum);
+    s.account.applyFill(Side::Sell, 1, 2);
+    EXPECT_EQ(s.account.position(), std::numeric_limits<Quantity>::min());
+    s.limits.allowShortSelling = false;
+    EXPECT_TRUE(admit(s, Side::Buy, 1).approved());
+    expectReason(admit(s, Side::Sell, 1), Reason::ArithmeticOverflow);
 }
 
 } // namespace

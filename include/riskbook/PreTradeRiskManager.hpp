@@ -1,6 +1,7 @@
 #pragma once
 
 #include "riskbook/ParentOrder.hpp"
+#include "riskbook/Portfolio.hpp"
 #include "riskbook/RiskDecision.hpp"
 #include "riskbook/RiskLimits.hpp"
 #include "riskbook/ScheduledOrder.hpp"
@@ -26,7 +27,9 @@ public:
     explicit PreTradeRiskManager(RiskLimits limits);
 
     // Admission checks requested quantity. Monetary caps apply at submission.
-    [[nodiscard]] RiskDecision evaluateParent(const ParentOrder& parent) const;
+    [[nodiscard]] RiskDecision evaluateParent(
+        const ParentOrder& parent, const Portfolio& opening
+    ) const;
 
     // Supply the complete executable sweep from the current book.
     // An engaged empty span means no liquidity. nullopt means unknown depth.
@@ -35,6 +38,7 @@ public:
         const ScheduledOrder& child,
         SequenceNumber attempt,
         ParentProgress progress,
+        const Portfolio& current, // Includes all prior fills for this parent.
         std::optional<std::span<const PreviewFill>> preview = std::nullopt
     ) const;
 
