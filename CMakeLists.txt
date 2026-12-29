@@ -134,6 +134,7 @@ if(BUILD_TESTING)
         tests/PortfolioRiskTests.cpp
         tests/RiskLimitsTests.cpp
         tests/PreTradeRiskManagerTests.cpp
+        tests/RiskInteractionTests.cpp
         tests/RiskDecisionTests.cpp
         tests/DrawdownTests.cpp
         tests/DrawdownValidationTests.cpp

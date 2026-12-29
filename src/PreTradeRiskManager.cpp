@@ -108,23 +108,24 @@ std::optional<RiskRejection> checkCash(
     return std::nullopt;
 }
 
+bool validPreviewQuantities(Quantity remaining, std::span<const PreviewFill> fills) {
+    for (const auto& fill : fills) {
+        if (fill.quantity <= 0 || fill.quantity > remaining) {
+            return false;
+        }
+        remaining -= fill.quantity;
+    }
+    return true;
+}
+
 std::optional<RiskRejection> checkNotional(
     const RiskLimits& limits,
-    Quantity requested,
     Cents prior,
     std::span<const PreviewFill> fills,
     Cents& value
 ) {
     constexpr auto maximum = std::numeric_limits<Cents>::max();
-    Quantity remaining = requested;
     value = 0;
-    for (const auto& fill : fills) {
-        if (fill.quantity <= 0 || fill.quantity > remaining) {
-            return RiskRejection{Reason::InvalidRequest};
-        }
-        remaining -= fill.quantity;
-    }
-
     for (const auto& fill : fills) {
         if (fill.priceCents <= 0) {
             return RiskRejection{Reason::InvalidRiskPrice};
@@ -204,7 +205,8 @@ RiskDecision PreTradeRiskManager::evaluateChild(
     if (!parent.isValid() || !child.isValid() || child.parentId != parent.id ||
         child.side != parent.side || filled < 0 || filled > parent.quantity ||
         prior < filled || (filled == 0 && prior != 0) ||
-        child.quantity > parent.quantity - filled) {
+        child.quantity > parent.quantity - filled ||
+        (preview && !validPreviewQuantities(child.quantity, *preview))) {
         return reject(Reason::InvalidRequest);
     }
     // The current position already includes earlier fills. Reapplying the
@@ -231,7 +233,7 @@ RiskDecision PreTradeRiskManager::evaluateChild(
     }
     Cents value{};
     if (preview) {
-        if (auto failure = checkNotional(limits_, child.quantity, prior, *preview, value)) {
+        if (auto failure = checkNotional(limits_, prior, *preview, value)) {
             return RiskDecision::child(parent.id, attempt, failure);
         }
     }
