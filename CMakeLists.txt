@@ -42,6 +42,7 @@ add_library(riskbook_core STATIC
     src/EquityReplay.cpp
     src/EquityExperiment.cpp
     src/PortfolioRisk.cpp
+    src/PreTradeRiskManager.cpp
     src/Drawdown.cpp
     src/ExecutionExperiment.cpp
     src/StrategyExperiment.cpp
@@ -132,6 +133,7 @@ if(BUILD_TESTING)
         tests/EquityExperimentTests.cpp
         tests/PortfolioRiskTests.cpp
         tests/RiskLimitsTests.cpp
+        tests/PreTradeRiskManagerTests.cpp
         tests/RiskDecisionTests.cpp
         tests/DrawdownTests.cpp
         tests/DrawdownValidationTests.cpp
