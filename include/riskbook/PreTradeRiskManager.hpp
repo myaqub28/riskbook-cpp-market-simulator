@@ -2,6 +2,7 @@
 
 #include "riskbook/ParentOrder.hpp"
 #include "riskbook/Portfolio.hpp"
+#include "riskbook/PreviewFill.hpp"
 #include "riskbook/RiskDecision.hpp"
 #include "riskbook/RiskLimits.hpp"
 #include "riskbook/ScheduledOrder.hpp"
@@ -10,11 +11,6 @@
 #include <span>
 
 namespace riskbook {
-
-struct PreviewFill {
-    Price priceCents{};
-    Quantity quantity{};
-};
 
 // Actual fills for this parent only. Canceled attempts consume no budget.
 struct ParentProgress {

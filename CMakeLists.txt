@@ -114,6 +114,7 @@ if(BUILD_TESTING)
         tests/OrderTests.cpp
         tests/PriceLevelTests.cpp
         tests/OrderBookTests.cpp
+        tests/OrderBookPreviewTests.cpp
         tests/ExecutionResultTests.cpp
         tests/SimulationConfigTests.cpp
         tests/EventGeneratorTests.cpp
