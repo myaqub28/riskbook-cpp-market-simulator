@@ -45,6 +45,7 @@ add_library(riskbook_core STATIC
     src/PreTradeRiskManager.cpp
     src/RiskExecutionSession.cpp
     src/RiskExperiment.cpp
+    src/RiskStudies.cpp
     src/Drawdown.cpp
     src/ExecutionExperiment.cpp
     src/StrategyExperiment.cpp
@@ -132,6 +133,7 @@ if(BUILD_TESTING)
         tests/RiskExecutionSummaryTests.cpp
         tests/RiskEndToEndTests.cpp
         tests/RiskExperimentTests.cpp
+        tests/RiskStudiesTests.cpp
         tests/ParticipationAccountingTests.cpp
         tests/TwapExecutorTests.cpp
         tests/RiskTwapTests.cpp
