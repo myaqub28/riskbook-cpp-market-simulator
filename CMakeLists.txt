@@ -128,6 +128,7 @@ if(BUILD_TESTING)
         tests/PovStrategyTests.cpp
         tests/PovExecutorTests.cpp
         tests/RiskPovTests.cpp
+        tests/RiskExecutionSummaryTests.cpp
         tests/ParticipationAccountingTests.cpp
         tests/TwapExecutorTests.cpp
         tests/RiskTwapTests.cpp
