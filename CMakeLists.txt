@@ -129,6 +129,7 @@ if(BUILD_TESTING)
         tests/PovExecutorTests.cpp
         tests/ParticipationAccountingTests.cpp
         tests/TwapExecutorTests.cpp
+        tests/RiskTwapTests.cpp
         tests/ExecutionMetricsTests.cpp
         tests/PortfolioTests.cpp
         tests/PortfolioLedgerTests.cpp
