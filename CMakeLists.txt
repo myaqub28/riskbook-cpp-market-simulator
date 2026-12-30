@@ -89,6 +89,11 @@ riskbook_add_application(
 )
 
 riskbook_add_application(
+    riskbook_risk_export
+    app/export_risk.cpp
+)
+
+riskbook_add_application(
     riskbook_strategy_experiments
     app/run_strategy_experiments.cpp
 )
