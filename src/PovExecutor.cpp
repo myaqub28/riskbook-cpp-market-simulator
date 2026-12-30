@@ -1,5 +1,7 @@
 #include "riskbook/PovExecutor.hpp"
 
+#include "riskbook/RiskExecutionSession.hpp"
+
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -51,7 +53,27 @@ ExecutionReport PovExecutor::execute(
     const ParentOrder& parent,
     double warmupSeconds
 ) const {
+    return run(simulator, parent, warmupSeconds, nullptr).report.value();
+}
+
+RiskExecutionResult PovExecutor::executeWithRisk(
+    MarketSimulator& simulator, const ParentOrder& parent,
+    double warmupSeconds, const Portfolio& opening,
+    const PreTradeRiskManager& manager
+) const {
+    const RiskInputs inputs{opening, manager};
+    return run(simulator, parent, warmupSeconds, &inputs);
+}
+
+RiskExecutionResult PovExecutor::run(
+    MarketSimulator& simulator, const ParentOrder& parent,
+    double warmupSeconds, const RiskInputs* risk
+) const {
     if (!parent.isValid()) {
+        if (risk) {
+            return {std::nullopt, risk->manager.evaluateParent(parent, risk->opening),
+                    std::nullopt};
+        }
         throw std::invalid_argument(
             "Invalid POV parent order"
         );
@@ -96,6 +118,16 @@ ExecutionReport PovExecutor::execute(
 
     report.arrivalAsk =
         simulator.orderBook().bestAsk();
+
+    std::optional<RiskExecutionSession> session;
+    if (risk) {
+        session.emplace(simulator, parent, report.submissionPolicy,
+                        risk->opening, risk->manager,
+                        exposureMarkCents(report.arrivalBid, report.arrivalAsk));
+        if (!session->admission().approved()) {
+            return {std::nullopt, session->admission(), std::nullopt};
+        }
+    }
 
     const Quantity initialExternalVolume =
         simulator.stats().tradedVolume;
@@ -162,6 +194,17 @@ ExecutionReport PovExecutor::execute(
             targetTime - startTime
         };
 
+        if (session) {
+            const auto& book = simulator.orderBook();
+            const auto mark = exposureMarkCents(book.bestBid(), book.bestAsk());
+            if (!session->submit(child, mark).approved()) {
+                break;
+            }
+            // Canceled shares remain eligible at later observations.
+            executedQuantity = session->progress().executedQuantity;
+            continue;
+        }
+
         auto execution =
             simulator.submitStrategyOrder(child);
 
@@ -201,7 +244,13 @@ ExecutionReport PovExecutor::execute(
     report.externalTradedVolume =
         finalExternalVolume - initialExternalVolume;
 
-    return report;
+    if (!session) {
+        return {std::move(report), std::nullopt, std::nullopt};
+    }
+    report.executions = session->takeExecutions();
+    const auto terminal = session->portfolio().snapshotFromQuotes(
+        report.terminalBid, report.terminalAsk);
+    return {std::move(report), session->rejection(), terminal};
 }
 
 } // namespace riskbook
