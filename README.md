@@ -2,17 +2,22 @@
 
 **What happens behind the scenes when you buy a stock?**
 
-RiskBook is a simulated financial exchange I built from the ground up
-to investigate how financial markets work, how computers execute trades,
-and how different trading decisions affect costs and financial risk.
+RiskBook is a simulated financial exchange I developed to explore
+how computers process trades, how different trading decisions affect
+financial outcomes, and how software can handle millions of market
+events efficiently.
 
-The project brings together computer science, mathematics, statistics,
-and finance. It recreates the process of buyers and sellers submitting
-orders, matching trades, managing money, and responding to changing
-market conditions.
+The project combines computer science, mathematics, statistics and
+finance through a working market simulator and a collection of
+reproducible experiments.
 
-Everything takes place inside a controlled simulation. No real money
-or live trading accounts are involved.
+My investigation included improving simulation performance from
+nearly 35 seconds to under one second for one million market events,
+evaluating 14,400 financial risk observations, and verifying the
+project through 937 automated tests.
+
+All experiments use simulated market activity. No real money or
+live trading accounts are involved.
 
 [![RiskBook CI](https://github.com/myaqub28/riskbook-cpp-market-simulator/actions/workflows/ci.yml/badge.svg)](https://github.com/myaqub28/riskbook-cpp-market-simulator/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/myaqub28/riskbook-cpp-market-simulator)](https://github.com/myaqub28/riskbook-cpp-market-simulator/releases)
@@ -21,11 +26,11 @@ or live trading accounts are involved.
 ![Build](https://img.shields.io/badge/Build-CMake-064F8C)
 ![Testing](https://img.shields.io/badge/Testing-GoogleTest-4285F4)
 
-[Explore the research](#what-i-discovered) ·
-[See the performance improvements](#making-the-simulator-faster) ·
+[Research findings](#what-i-discovered) ·
+[Performance](#making-the-simulator-faster) ·
+[AI transparency](#how-i-used-ai) ·
 [Technical reports](#technical-reports) ·
-[Run the simulator](#getting-started) ·
-[Latest release](https://github.com/myaqub28/riskbook-cpp-market-simulator/releases/latest)
+[Getting started](#getting-started)
 
 ---
 
@@ -33,66 +38,55 @@ or live trading accounts are involved.
 
 | Achievement | What it means |
 |---|---|
-| **59.78× faster simulation** | An optimization reduced the median time required to process one million market events from 34.84 seconds to 0.58 seconds on the benchmark computer. |
-| **1,000,000 market events** | The largest performance experiment simulated one million trading events in a single run. |
-| **937 automated tests** | Hundreds of checks verify that orders, calculations, financial restrictions, and research tools behave as intended. |
-| **14,400 risk experiment observations** | I investigated how different financial restrictions affect the ability to complete trades. |
-| **3 trading strategies** | I compared different ways of purchasing or selling large quantities of stock. |
-| **90 research figures** | I transformed simulation results into visual explanations of market behavior and financial risk. |
-| **Reproducible experiments** | Automated research pipelines repeat experiments and verify that the results remain consistent. |
+| **59.78× speedup** | Reduced median simulation runtime from 34.84 seconds to 0.58 seconds in a controlled one-million-event benchmark. |
+| **937 automated tests** | Verified trading behavior, financial calculations, experimental data and research tools. |
+| **14,400 risk observations** | Investigated how financial restrictions affect trading outcomes across 48 configurations. |
+| **3 trading strategies** | Compared different approaches to purchasing and selling large quantities of stock. |
+| **90 research figures** | Transformed experimental results into visual explanations of market behavior. |
+| **Reproducible research** | Automated experiments and checked that repeated executions produced consistent results. |
 
 ## Why I built RiskBook
 
 Buying a stock can appear as simple as clicking a button. Behind that
 button, a financial exchange must determine who is willing to sell,
-how many shares are available, which orders receive priority, and
+how many shares are available, which orders receive priority and
 what price each participant pays.
 
-That raised several questions for me.
+I wanted to investigate several questions through a hands-on project.
 
-- What happens when someone wants to buy more shares than are available?
-- Why might purchasing a large quantity of stock increase the price?
-- Could dividing a purchase into smaller transactions reduce its cost?
-- What happens when a trader runs out of money halfway through an order?
+- What happens when a buyer requests more shares than are available?
+- Can dividing a large purchase into smaller transactions reduce its cost?
+- How do financial restrictions change trading outcomes?
 - How can a computer process millions of market events efficiently?
-- How can I verify that the financial calculations are correct?
+- How can financial calculations be independently verified?
 
-I developed RiskBook to explore these questions through software
-engineering and controlled computational experiments.
-
-The project grew from a matching engine into a research environment
-where I could implement algorithms, measure their performance, test
-financial assumptions, and investigate how different decisions affect
-trading outcomes.
+RiskBook grew from these questions into a platform for implementing,
+testing and comparing different approaches to simulated trading.
 
 ## How a stock exchange works
 
 Imagine three people selling shares of the same company.
 
-| Seller | Shares available | Asking price per share |
+| Seller | Available shares | Price per share |
 |---|---:|---:|
 | Seller A | 400 | $100.00 |
 | Seller B | 300 | $100.05 |
 | Seller C | 500 | $100.10 |
 
-Now imagine someone wants to purchase 1,000 shares immediately.
+Someone now wants to purchase 1,000 shares immediately.
 
-There are only 400 shares available at the lowest price. The exchange
-must purchase the remaining shares from sellers asking for higher prices.
+Only 400 shares are available at the lowest price, so the remaining
+shares must be purchased from sellers asking for higher prices.
 
-| Purchase | Calculation | Cost |
-|---|---|---:|
-| First 400 shares | 400 × $100.00 | $40,000 |
-| Next 300 shares | 300 × $100.05 | $30,015 |
-| Final 300 shares | 300 × $100.10 | $30,030 |
-| **Total** | **1,000 shares** | **$100,045** |
+| Purchase | Cost |
+|---|---:|
+| 400 shares at $100.00 | $40,000 |
+| 300 shares at $100.05 | $30,015 |
+| 300 shares at $100.10 | $30,030 |
+| **Total for 1,000 shares** | **$100,045** |
 
 The buyer spends **$45 more** than they would have spent if all
 1,000 shares had been available at the original $100 price.
-
-This simplified example illustrates why the amount of stock available
-at each price matters. A large purchase can consume the cheapest
-available shares and require trading at progressively higher prices.
 
 RiskBook simulates this process while other participants continuously
 submit and cancel orders.
@@ -101,271 +95,200 @@ submit and cancel orders.
 
 ```mermaid
 flowchart TD
-    A["Simulated buyers and sellers"] --> B["Orders enter the market"]
-    B --> C["Order book organizes available prices"]
-    D["Trading strategy"] --> E["Financial risk checks"]
-    E -->|Approved| F["Submit an order"]
-    E -->|Rejected| G["Record the rejection"]
-    F --> C
-    C --> H["Match buyers and sellers"]
-    H --> I["Update cash and share ownership"]
-    I --> J["Measure costs, performance and risk"]
-    G --> J
-    J --> K["Analyze results and generate figures"]
+    A["Simulated buyers and sellers"] --> B["Order book"]
+    C["Trading strategy"] --> D["Financial risk checks"]
+    D -->|Approved| B
+    D -->|Rejected| E["Record rejection"]
+    B --> F["Match buyers and sellers"]
+    F --> G["Update cash and share ownership"]
+    G --> H["Measure costs and financial risk"]
+    E --> H
+    H --> I["Analyze and visualize results"]
 ```
 
-The simulator maintains a record of outstanding purchase and sale
-requests, known as an **order book**.
+An order book records outstanding requests to buy and sell shares.
+The simulator prioritizes better prices and processes equally priced
+orders in the order they arrive.
 
-When compatible orders meet, the simulator executes a trade.
-Orders offering better prices receive priority. When prices are equal,
-the earlier order receives priority.
-
-The program also keeps track of how much money each simulated strategy
-has spent, how many shares it owns, and how the value of those shares
-changes over time.
-
-## Three ways to purchase 10,000 shares
-
-Suppose an investor wants to purchase 10,000 shares of a company.
-The investor can choose different ways to complete that purchase.
-
-| Strategy | How it works | Potential trade-off |
-|---|---|---|
-| **Immediate** | Attempt to purchase all 10,000 shares at once. | Can consume available shares quickly and reach higher prices. |
-| **TWAP** | Divide the purchase into smaller orders spread over time. | May reduce immediate pressure on available liquidity, but prices can change while waiting. |
-| **POV** | Adjust the purchase size according to how actively other participants are trading. | Responds to market activity, but may leave part of the purchase unfinished. |
-
-TWAP stands for **Time-Weighted Average Price**. POV stands for
-**Percentage of Volume**.
-
-RiskBook allows these strategies to be compared using matched simulated
-market conditions so that differences in their behavior can be studied
-systematically.
+Each completed trade updates the relevant financial records, allowing
+the simulator to measure execution costs and changes in portfolio value.
 
 ## What I discovered
 
-### Finding 1 — Running out of money can produce very different outcomes
+### Different trading decisions can produce very different outcomes
 
-Imagine trying to purchase 10,000 shares of a company trading at
-approximately $100 per share, with only $750,000 available.
+Imagine trying to purchase 10,000 shares trading at approximately
+$100 each, with only $750,000 available.
 
-I simulated this situation across 100 market scenarios for each
-trading strategy.
+I ran 100 simulated market scenarios for each of three strategies.
 
 | Trading approach | Average percentage purchased |
 |---|---:|
-| Purchase everything immediately | **0.00%** |
-| Divide purchases into scheduled intervals | **66.68%** |
-| Adjust purchases according to market activity | **66.46%** |
+| Attempt to buy everything immediately | 0.00% |
+| Divide purchases into 12 scheduled orders | 66.68% |
+| Adjust purchases according to market activity | 66.46% |
 
-Every strategy eventually encountered a financial restriction in every
+Every strategy eventually encountered a cash restriction in every
 simulation.
 
-However, the scheduled strategies successfully acquired approximately
-two-thirds of the intended investment before their remaining cash became
-insufficient. The immediate strategy acquired nothing.
+The immediate strategy acquired no shares. The other two strategies
+acquired approximately two-thirds of their intended investment before
+a subsequent purchase was rejected.
 
-This demonstrates why knowing that an order was rejected tells only
-part of the story. The amount successfully purchased before rejection
-also matters.
+Counting rejections alone would have hidden this difference.
 
-![How available cash affects the percentage of shares purchased and the frequency of rejected orders](docs/figures/risk-cash.png)
+![Available cash and simulated trading outcomes](docs/figures/risk-cash.png)
 
-**How to read this figure:** Each row represents a different available
-cash balance. The green panels show how much of the intended purchase
-was completed. The blue panels show how frequently financial restrictions
-prevented further trading.
+Each row represents a different cash balance. The green panels show
+execution and completion rates. The blue panels show how frequently
+financial restrictions prevented trading.
 
-[Explore the complete financial risk study](docs/pre-trade-risk-research.md)
+### A difference of one share can change the outcome
 
-### Finding 2 — A difference of one share can change the entire outcome
+Dividing 10,000 shares across 12 scheduled purchases requires some
+orders to contain 834 shares.
 
-Consider a strategy that divides a 10,000-share purchase into 12
-scheduled orders.
-
-Because individual shares cannot be divided in this simulation,
-some scheduled orders must contain 834 shares.
-
-| Maximum permitted order size | Percentage completed by TWAP |
+| Maximum permitted order size | TWAP completion rate |
 |---|---:|
 | 833 shares | 0% |
 | 834 shares | 100% |
 
-Increasing the permitted order size by just one share changed the
-strategy's completion rate from zero to 100% across the tested
-market scenarios.
+Increasing the permitted order size by one share changed the completion
+rate from zero to 100% across the tested scenarios.
 
-This experiment illustrates how a small numerical boundary in a
-software system can have a substantial effect on its behavior.
+This experiment illustrates how small numerical boundaries in a
+software system can substantially affect its behavior.
 
-[View the complete order-size experiment](docs/figures/risk-child-quantity.png)
+### Trading strategies can change execution costs
 
-### Finding 3 — The way an order is executed can affect its cost
+When unrestricted, all three strategies completed their purchases.
 
-In the unrestricted experiment, all three strategies purchased the
-full 10,000 shares. Their average execution costs differed.
+The difference in average execution cost between purchasing immediately
+and distributing purchases over time corresponded to approximately
+$159 per $1 million of intended trading value under the simulated
+conditions.
 
-| Strategy | Average execution cost relative to the starting market price |
-|---|---:|
-| Immediate | 5.312 basis points |
-| TWAP | 3.721 basis points |
-| POV | 4.045 basis points |
+The statistical analysis uses matched comparisons and confidence
+intervals to evaluate variation across repeated simulations.
 
-A basis point is one hundredth of one percentage point.
-For a purchase worth approximately $1 million, one basis point
-corresponds to approximately $100.
+[Complete risk research](docs/pre-trade-risk-research.md) ·
+[Order size results](docs/figures/risk-child-quantity.png) ·
+[Statistical comparisons](docs/figures/risk-paired.png)
 
-The observed difference between Immediate and TWAP therefore
-corresponds to roughly $159 per $1 million of intended trading value
-under these simulated conditions.
-
-I used matched comparisons and statistical confidence intervals to
-investigate how consistent these differences were across simulations.
-
-[View the statistical comparison](docs/figures/risk-paired.png)
-
-All findings on this page come from controlled synthetic market
-experiments. Actual financial markets can behave differently.
+These findings describe controlled synthetic market experiments.
+Real financial markets can behave differently.
 
 ## Making the simulator faster
 
-One of the largest engineering challenges I encountered was the
-time required to process large simulations.
+One of the most interesting engineering challenges was improving
+the simulator's performance as the number of market events increased.
 
-An early version of RiskBook took approximately 35 seconds to
-process one million market events.
+An early implementation required approximately 35 seconds to process
+one million events.
 
-After profiling the program, I discovered that approximately 98.82%
-of sampled processing time was spent searching for previously submitted
-orders when participants wanted to cancel them.
+Profiling showed that nearly 99% of sampled processing time was spent
+searching for previously submitted orders during cancellations.
 
-### The problem
+Imagine a library where finding a requested book requires searching
+through an entire shelf. As the collection grows, repeatedly performing
+that search becomes increasingly expensive.
 
-Imagine a library containing thousands of books. Every time someone
-requests a particular book, you search through a shelf one book at
-a time until you find it.
+The optimized implementation works more like a library catalog.
+It maintains an index that provides direct access to an existing
+order's location while preserving the original matching rules.
 
-That approach becomes increasingly expensive as the collection grows.
+| One-million-event benchmark | Median runtime |
+|---|---:|
+| Original implementation | 34.839042 seconds |
+| Optimized implementation | 0.582801 seconds |
 
-### The solution
+The result was a **59.78× speedup** and a **98.33% reduction in median
+runtime** on the benchmark computer.
 
-I redesigned the cancellation mechanism so the program could locate
-an existing order directly through an index.
+The recorded financial measurements matched across all 30 paired
+benchmark runs.
 
-This is similar to maintaining a catalog that records the location
-of each book.
+[Explore the performance measurements](#performance-investigation) ·
+[Read the optimization report](docs/cancellation-optimization.md)
 
-The implementation uses stable linked-list iterators and indexed
-order lookup while preserving the original order matching rules.
+## What I learned
 
-### The result
-
-| Simulated market events | Original runtime | Optimized runtime | Speedup |
-|---|---:|---:|---:|
-| 10,000 | 0.004548 s | 0.002274 s | 2.00× |
-| 100,000 | 0.105190 s | 0.032468 s | 3.24× |
-| 500,000 | 5.125817 s | 0.425856 s | 12.04× |
-| **1,000,000** | **34.839042 s** | **0.582801 s** | **59.78×** |
-
-The optimization reduced median runtime by **98.33%** at one million
-events on the benchmark computer.
-
-I also verified that the recorded financial results matched across
-all 30 paired benchmark runs.
-
-![Performance benchmark showing how the optimized cancellation mechanism changes simulation runtime](docs/figures/performance_overview.png)
-
-**How to read this figure:** The benchmark compares the original
-and optimized implementations as the simulated workload grows.
-The largest measured improvement occurs at one million events.
-
-[Read the performance investigation](docs/cancellation-optimization.md)
-
-## What I learned through this project
-
-RiskBook gave me an opportunity to apply several academic subjects
-to a single engineering and research problem.
-
-| Subject | How I applied it |
+| Academic area | Application |
 |---|---|
-| **Computer science** | Designed data structures and algorithms to organize orders, match trades, and improve computational performance. |
-| **Mathematics** | Calculated weighted averages, financial returns, transaction costs, portfolio values, and changes in investment value. |
-| **Statistics** | Used repeated experiments, matched comparisons, confidence intervals, and bootstrap resampling to evaluate results. |
-| **Finance** | Investigated liquidity, trading costs, investment exposure, and financial risk restrictions. |
-| **Software engineering** | Developed automated testing, continuous integration, performance benchmarks, and reproducible research workflows. |
-| **Scientific communication** | Documented experimental methods, visualized findings, and explained the limitations of the simulation. |
+| Computer science | Designing data structures, implementing algorithms and investigating computational performance. |
+| Mathematics | Calculating weighted averages, transaction costs, portfolio values and financial exposure. |
+| Statistics | Conducting controlled experiments, matched comparisons and confidence interval estimation. |
+| Finance | Investigating liquidity, execution strategies, opportunity costs and portfolio risk. |
+| Software engineering | Managing version control, automated testing, continuous integration and reproducible builds. |
+| Scientific communication | Presenting experimental findings through technical reports, numerical examples and visualizations. |
 
-One of the most important lessons was learning to separate a plausible
-explanation from a measurable result. Performance improvements needed
-benchmarks, financial calculations needed independent verification,
-and research conclusions needed evidence from repeated experiments.
+One of my biggest takeaways was the importance of turning an idea into
+a measurable result. An optimization needs a benchmark, a financial
+calculation needs verification, and a research conclusion needs
+experimental evidence.
 
-## How I verified the results
+## How I used AI
 
-Financial software can produce convincing results even when a small
-calculation or implementation error exists.
+I developed RiskBook as an AI-assisted independent learning project.
+I used ChatGPT and Codex throughout development to explore engineering
+concepts, design components, generate and refine code, investigate
+errors, develop tests, and prepare research documentation.
 
-To investigate these risks, I developed automated checks covering
-individual calculations, complete trading scenarios, and the
-reproducibility of research experiments.
+AI assistance extended to substantial portions of the implementation,
+testing infrastructure and documentation.
 
-| Verification method | What it checks |
-|---|---|
-| 680 C++ automated tests | Trading behavior, order matching, financial calculations, and risk decisions. |
-| 257 Python automated tests | Research data, statistical calculations, financial validation, and visualization behavior. |
-| Memory safety testing | Detectable memory errors and undefined behavior during tested executions. |
-| Independent financial validation | Whether exported trading results agree with separately calculated financial measurements. |
-| Repeated experiments | Whether identical simulation inputs reproduce the same experimental results. |
-| Continuous integration | Whether the project builds and passes automated verification on GitHub. |
+My role included directing the project's development, running and
+evaluating experiments, compiling and testing implementations,
+investigating unexpected results, and verifying the reproducibility
+of the research.
 
-The project contains **937 unique automated tests**.
+One of my priorities was making sure the project could be reproduced
+outside my original working directory. I extracted the release archive
+into a separate directory, rebuilt the simulator, and successfully ran
+all 680 C++ tests and 257 Python regression tests.
 
-During release verification, I ran the C++ tests in three different
-build configurations and the complete Python regression suite,
-resulting in **2,297 successful test executions**.
+I also ran memory safety checks, compared repeated experimental outputs,
+and verified that the recorded financial measurements remained consistent
+after performance optimization.
 
-[Explore the testing methodology](#testing) ·
-[View the verification workflow](.github/workflows/ci.yml) ·
-[View the official release](https://github.com/myaqub28/riskbook-cpp-market-simulator/releases/tag/v1.0.0)
+The experience taught me how to use AI as an engineering resource,
+recognize the limitations of generated solutions, and evaluate results
+through testing and experimentation.
+
+[Testing methodology](#testing) ·
+[Automated verification workflow](.github/workflows/ci.yml) ·
+[Official release](https://github.com/myaqub28/riskbook-cpp-market-simulator/releases/tag/v1.0.0)
 
 ## Explore RiskBook
 
-Readers can explore the project according to their interests.
-
-| If you are interested in… | Start here |
+| Interest | Where to start |
 |---|---|
-| Understanding how financial exchanges work | [How a stock exchange works](#how-a-stock-exchange-works) |
-| The experimental discoveries | [Research findings](#what-i-discovered) |
-| Improving computer program performance | [Performance optimization](#making-the-simulator-faster) |
-| The mathematics and research | [Technical reports](#technical-reports) |
+| Understanding financial exchanges | [How a stock exchange works](#how-a-stock-exchange-works) |
+| Experimental discoveries | [Research findings](#what-i-discovered) |
+| Computational performance | [Performance optimization](#making-the-simulator-faster) |
+| Development process and AI | [AI transparency](#how-i-used-ai) |
+| Quantitative research | [Technical reports](#technical-reports) |
 | Financial risk management | [Pre-trade risk research](docs/pre-trade-risk-research.md) |
-| Portfolio value and investment losses | [Portfolio accounting](docs/portfolio-accounting.md) |
-| Software design and implementation | [Architecture](#architecture) |
-| Algorithms and computational complexity | [Algorithmic complexity](#algorithmic-complexity) |
-| Running the project yourself | [Getting started](#getting-started) |
-| Software testing | [Testing](#testing) |
+| Software design | [Architecture](#architecture) |
+| Algorithms | [Computational complexity](#algorithmic-complexity) |
+| Running the simulator | [Getting started](#getting-started) |
+| Automated testing | [Testing](#testing) |
 | Research assumptions | [Current limitations](#current-limitations) |
 
 ---
 
 ## Technical Overview
 
-RiskBook is a C++20 market microstructure simulator for investigating
-order matching, liquidity, algorithmic execution, transaction costs,
-portfolio drawdown and pre-trade risk controls.
-
-The simulator implements a single-asset continuous limit order book
+RiskBook implements a single-asset continuous limit order book in C++20
 with price-time priority, stochastic market events, partial execution,
-indexed order cancellation, portfolio accounting and configurable
-pre-trade risk enforcement.
+indexed cancellation, portfolio accounting and configurable pre-trade
+risk enforcement.
 
-The execution strategies include Immediate market execution,
-Time-Weighted Average Price (TWAP) and Percentage of Volume (POV).
+The simulator supports Immediate execution, Time-Weighted Average Price
+(TWAP) and Percentage of Volume (POV).
 
-A reproducible quantitative research pipeline combines C++ simulation
-with Python-based dataset validation, statistical inference and
-financial visualization.
+Python research pipelines provide independent financial validation,
+statistical analysis, bootstrap resampling and visualization.
 
 ## Project Highlights
 
@@ -914,6 +837,31 @@ cmake -S . -B build-release -G Ninja \
 cmake --build build-release --parallel 4
 ```
 
+### Python research setup
+
+The research environment was verified using Python 3.14.
+Install Python 3.14 with virtual environment support before running
+the following commands from the repository root.
+
+```bash
+python3.14 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r benchmarks/requirements.txt
+python -m pip check
+```
+
+If your Python 3.14 interpreter is available as `python3`, use that
+command when creating the virtual environment.
+
+Activate the environment again when opening a new terminal.
+
+```bash
+source .venv/bin/activate
+```
+
+The C++ simulator can be built and executed without installing the
+Python research dependencies.
+
 ### Run
 
 Run the default simulation:
@@ -1137,13 +1085,7 @@ python3 scripts/analyze_execution_results.py
 
 ### Generate Research Visualizations
 
-Create and activate a Python virtual environment.
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r benchmarks/requirements.txt
-```
+Activate the [Python research environment](#python-research-setup).
 
 Generate the research figures.
 
@@ -1501,13 +1443,7 @@ Run the financial calculation and comparison tests.
 
 The recorded experimental data is included in the repository.
 
-Install the visualization dependencies using a virtual environment:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r benchmarks/requirements.txt
-```
+Activate the [Python research environment](#python-research-setup).
 
 Regenerate the benchmark comparison and figures:
 
