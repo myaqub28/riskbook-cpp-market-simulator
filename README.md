@@ -8,11 +8,12 @@
 
 **A C++20 market microstructure simulator for investigating
 order matching, liquidity, algorithmic execution, transaction
-costs and portfolio drawdown.**
+costs, portfolio drawdown and pre-trade risk controls.**
 
 RiskBook implements a single-asset continuous limit order book
 with price-time priority, stochastic market events, partial
-execution, and indexed order cancellation.
+execution, indexed order cancellation, portfolio accounting and
+configurable pre-trade risk enforcement.
 
 The simulator supports three execution strategies.
 
@@ -28,14 +29,18 @@ The project investigates how execution scheduling, market
 activity, participation constraints, and parent order size affect
 transaction costs, execution completeness and portfolio risk.
 
+RiskBook also evaluates how order limits, available cash and
+portfolio exposure constraints affect execution decisions,
+partial fills and rejected submissions.
+
 ## Project Highlights
 
 | Metric | Result |
 |---|---:|
-| Automated tests | 752 |
-| C++ GoogleTest tests | 519 |
-| GoogleTest suites | 29 |
-| Python regression tests | 233 |
+| Automated tests | 937 |
+| C++ GoogleTest tests | 680 |
+| GoogleTest suites | 43 |
+| Python regression tests | 257 |
 | Execution strategies | 3 |
 | Largest performance benchmark | 1,000,000 events |
 | Measured speedup at one million events | 59.78× |
@@ -44,9 +49,12 @@ transaction costs, execution completeness and portfolio risk.
 | Three-strategy research observations | 18,000 |
 | Three-strategy experimental configurations | 60 |
 | Matched seeds per configuration | 100 |
-| Bootstrap resamples | 10,000 |
+| Bootstrap resamples | 5,000–10,000 depending on study |
 | Portfolio paths in the order-size study | 5,400 |
-| Research figures | 84 |
+| Pre-trade risk observations | 14,400 |
+| Pre-trade risk configurations | 48 |
+| Pre-trade risk statistical summaries | 3,168 |
+| Research figures | 90 |
 
 Performance measurements were collected on a single hardware
 configuration. Execution research uses synthetic market data
@@ -65,6 +73,58 @@ simulation seeds across complementary research studies.
 | [Implementation Shortfall](docs/implementation-shortfall.md) | Partial fills, opportunity costs, matched comparisons and residual valuation |
 | [Portfolio Accounting](docs/portfolio-accounting.md) | Cash, signed inventory, weighted average entry, P&L and report reconciliation |
 | [Equity History and Drawdown](docs/equity-drawdown.md) | Portfolio paths, inventory exposure, sampling sensitivity and paired drawdown comparisons |
+| [Pre-Trade Risk Controls](docs/pre-trade-risk.md) | Parent and child decisions, position limits, cash enforcement and accounting invariants |
+| [Pre-Trade Risk Research](docs/pre-trade-risk-research.md) | Execution sensitivity, rejection outcomes, combined controls and matched statistical comparisons |
+
+## Pre-trade risk and execution constraints
+
+RiskBook evaluates proposed orders before they enter the matching
+engine. Parent checks determine whether an execution schedule can
+begin. Child checks use the current order book and the account state
+resulting from earlier fills.
+
+Configurable controls cover order quantity, projected notional,
+position limits, gross exposure and available cash. Rejected
+submissions preserve prior executions and leave the proposed order
+out of the book.
+
+The risk study compares Immediate, TWAP and POV across 48 configurations
+and 100 matched simulation seeds, producing 14,400 observations.
+
+### Selected experimental results
+
+| Configuration | Immediate fill | TWAP fill | POV fill |
+|---|---:|---:|---:|
+| Unrestricted | 100.00% | 100.00% | 100.00% |
+| Maximum child size of 833 shares | 0.00% | 0.00% | 0.00% |
+| Maximum child size of 834 shares | 0.00% | 100.00% | 0.00% |
+| Available cash of $750,000 | 0.00% | 66.68% | 66.46% |
+| Gross exposure limit of $1,000,000 | 58.00% | 55.67% | 55.38% |
+| Combined size, cash and gross limits | 0.00% | 38.67% | 13.54% |
+
+A one-share increase in the child quantity limit changes TWAP's
+completion rate from zero to 100% at the 833–834 share boundary.
+The difference follows from distributing a 10,000-share order across
+12 scheduled slices.
+
+With $750,000 of available cash, every strategy encounters a child
+rejection in every simulation. TWAP and POV still execute approximately
+two-thirds of the requested quantity before rejection.
+
+![Execution outcomes under combined pre-trade risk controls](docs/figures/risk-combined.png)
+
+The analysis measures execution completeness, rejected submissions,
+executed notional, transaction costs, implementation shortfall and
+terminal portfolio P&L. Matched strategy differences include Student t
+and percentile bootstrap confidence intervals.
+
+These results describe the simulated market and selected experimental
+configurations. Smaller terminal losses can reflect reduced exposure
+when an order remains partially or entirely unfilled.
+
+[Risk control design](docs/pre-trade-risk.md) ·
+[Full research results and methodology](docs/pre-trade-risk-research.md) ·
+[Matched shortfall comparisons](docs/figures/risk-paired.png)
 
 ## Portfolio risk during execution
 
@@ -444,6 +504,19 @@ values the opportunity cost of outstanding shares.
 - Independent Python financial validation
 - Research visualization generation in PNG and SVG formats
 
+### Pre-Trade Risk Management
+
+- Configurable parent and child order checks
+- Maximum order quantity and projected notional
+- Long and short position restrictions
+- Gross exposure and cash buying-power enforcement
+- Non-mutating execution previews
+- Structured rejection reasons and decision measurements
+- Preservation of earlier fills after risk rejection
+- Portfolio reconciliation after execution
+- Deterministic risk sensitivity experiments
+- Independent financial and statistical validation
+
 ### Statistics and Validation
 
 - Order flow and cancellation statistics
@@ -451,8 +524,8 @@ values the opportunity cost of outstanding shares.
 - Unfilled market order volume
 - Runtime accounting consistency checks
 - Processing throughput measurements
-- 519 automated C++ tests across 29 GoogleTest suites
-- 233 Python research regression tests
+- 680 automated C++ tests across 43 GoogleTest suites
+- 257 Python research regression tests
 - Experimental dataset corruption detection
 - Execution capacity and participation validation
 - Deterministic statistical reproduction checks
@@ -567,6 +640,7 @@ results above aggregate observations across 100 baseline seeds.
 | `riskbook_order_size_sensitivity` | Order quantity sensitivity |
 | `riskbook_market_activity` | Market activity and duration sensitivity |
 | `riskbook_equity_export` | Sample account histories and export portfolio risk summaries |
+| `riskbook_risk_export` | Export matched pre-trade risk experiments and financial outcomes |
 
 ### Three-Strategy Execution Experiments
 
@@ -633,6 +707,33 @@ random seed 42.
 | Final spread | $0.01 |
 
 All implemented runtime accounting checks passed.
+
+## Reproducing the Pre-Trade Risk Research
+
+Use the Python research environment described above and run the following
+commands from the repository root.
+
+```bash
+cmake -S . -B build-risk-release -DCMAKE_BUILD_TYPE=Release
+
+cmake --build build-risk-release \
+    --target riskbook_risk_export \
+    --parallel 2
+
+bash scripts/check_risk_ci.sh \
+    ./build-risk-release/riskbook_risk_export
+```
+
+The verification script runs a smoke test and two independent full
+experiments. Each experiment generates 14,400 observations, 3,168
+statistical summaries and six figures.
+
+It checks quantity conservation, rejection decisions, financial
+accounting, statistical output structure and byte-for-byte repeatability
+within the same environment. Temporary outputs are removed on exit.
+
+To retain datasets and figures for inspection, follow the
+[research reproduction instructions](docs/pre-trade-risk-research.md#reproduction).
 
 ## Reproducing the Portfolio Risk Research
 
@@ -796,6 +897,9 @@ Cancellation events select uniformly among eligible active orders.
 | `EquityObservation` and `EquityCurve` | Store timestamped portfolio valuations and track coverage |
 | `DrawdownHistory` | Represent declines, troughs and recoveries |
 | `PortfolioRisk` | Summarize drawdown and valuation coverage for one account |
+| `RiskLimits` | Configure order, position, exposure and cash constraints |
+| `RiskDecision` | Record approval or rejection with measured values and limits |
+| `PreTradeRiskManager` | Evaluate proposed orders against configured risk controls |
 
 ### Execution Research Pipeline
 
@@ -925,7 +1029,7 @@ Run individual test suites.
 
 ### Test Coverage
 
-RiskBook contains 752 automated tests across the C++ simulation
+RiskBook contains 937 automated tests across the C++ simulation
 engine and Python research infrastructure.
 
 #### C++ test suites
@@ -961,13 +1065,28 @@ engine and Python research infrastructure.
 | PortfolioRisk | 8 |
 | EquityReplay | 6 |
 | EquityExperiment | 6 |
-| **Total** | **519** |
+| OrderBookPreview | 12 |
+| PreTradeRiskManager | 49 |
+| PreviewReconciliation | 6 |
+| RiskDecision | 6 |
+| RiskEndToEnd | 6 |
+| RiskExecutionSession | 10 |
+| RiskExecutionSummary | 9 |
+| RiskExperiment | 7 |
+| RiskInteraction | 9 |
+| RiskLimits | 11 |
+| RiskPov | 9 |
+| RiskStudies | 6 |
+| RiskSubmission | 11 |
+| RiskTwap | 10 |
+| **Total** | **680** |
 
 The C++ test suite covers order validation, FIFO priority,
 partial fills, multi-level matching, indexed cancellation,
 iterator lifetime, arithmetic boundaries, simulation
 reproducibility, TWAP scheduling, POV participation constraints,
-execution accounting, and transaction cost calculations.
+execution accounting, transaction cost calculations, pre-trade
+risk decisions, execution previews and portfolio reconciliation.
 
 #### Python regression tests
 
@@ -988,7 +1107,10 @@ execution accounting, and transaction cost calculations.
 | Sampling sensitivity | 6 |
 | Inventory exposure | 8 |
 | Drawdown robustness | 7 |
-| **Total** | **233** |
+| Pre-trade risk validation | 8 |
+| Pre-trade risk statistical analysis | 8 |
+| Pre-trade risk visualization | 8 |
+| **Total** | **257** |
 
 The Python regression suite verifies experimental consistency,
 deliberately corrupted datasets, matched observations,
@@ -1018,6 +1140,10 @@ The GitHub Actions workflow is configured to:
 5. Run the market simulator.
 6. Generate experimental datasets in an isolated directory.
 7. Independently validate execution research results.
+8. Run Python research regression tests and statistical analysis.
+9. Reproduce implementation shortfall and equity research.
+10. Reproduce pre-trade risk experiments and verify deterministic outputs.
+11. Check that tracked research datasets and figures remain unchanged.
 
 [View the continuous integration workflow](.github/workflows/ci.yml)
 
@@ -1076,6 +1202,8 @@ experiments, see the
 - Completed-order execution costs can exclude liquidity-constrained outcomes
 - Terminal midpoints may be missing or unavailable as executable prices
 - Residual cost scenarios hold fills fixed and omit forced liquidation impact
+- Pre-trade risk experiments use single-asset buy orders and separate accounts
+- Risk sensitivity results depend on the selected thresholds and market model
 
 The execution cost studies focus on buy orders. The portfolio order-size
 study includes buys and sells. Missing marks and time between observations
@@ -1094,7 +1222,7 @@ Detailed methodological limitations are discussed in the
 
 ### Portfolio Accounting and Risk
 
-- Exposure and inventory limits
+- Concurrent order reservations and shared account limits
 - Value at Risk (VaR)
 - Expected Shortfall (ES)
 - Monte Carlo risk experiments
@@ -1112,7 +1240,7 @@ Detailed methodological limitations are discussed in the
 
 RiskBook is an educational and computational research project
 for investigating financial market mechanics, execution
-algorithms, and transaction costs.
+algorithms, transaction costs, portfolio accounting and risk controls.
 
 The simulator does not connect to live exchanges or execute
 real financial transactions.

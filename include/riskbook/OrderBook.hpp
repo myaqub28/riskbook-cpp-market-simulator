@@ -2,12 +2,14 @@
 
 #include "riskbook/ExecutionResult.hpp"
 #include "riskbook/PriceLevel.hpp"
+#include "riskbook/PreviewFill.hpp"
 
 #include <cstddef>
 #include <functional>
 #include <map>
 #include <optional>
 #include <unordered_map>
+#include <vector>
 
 namespace riskbook {
 
@@ -20,6 +22,13 @@ public:
 
     OrderBook(OrderBook&&) = delete;
     OrderBook& operator=(OrderBook&&) = delete;
+
+    // Returns an owned snapshot in matching order. Empty means no liquidity.
+    // Any book mutation can invalidate the forecast. No shares are reserved.
+    [[nodiscard]] std::vector<PreviewFill> previewMarketOrder(
+        Side side, Quantity quantity
+    ) const;
+
     [[nodiscard]] ExecutionResult submitOrder(const Order& order);
     void addLimitOrder(const Order& order);
     [[nodiscard]] bool cancelOrder(OrderId id);

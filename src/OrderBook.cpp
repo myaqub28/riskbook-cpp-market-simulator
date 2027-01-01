@@ -4,6 +4,36 @@
 #include <algorithm>
 
 namespace riskbook {
+
+std::vector<PreviewFill> OrderBook::previewMarketOrder(
+    Side side, Quantity quantity
+) const {
+    if ((side != Side::Buy && side != Side::Sell) || quantity <= 0) {
+        throw std::invalid_argument("Invalid market preview request");
+    }
+
+    std::vector<PreviewFill> fills;
+    const auto sweep = [&](const auto& levels) {
+        Quantity remaining = quantity;
+        for (const auto& [price, level] : levels) {
+            for (const auto& maker : level.orders_) {
+                const Quantity fill = std::min(remaining, maker.quantity);
+                fills.push_back({price, fill, maker.id});
+                remaining -= fill;
+                if (remaining == 0) {
+                    return;
+                }
+            }
+        }
+    };
+    if (side == Side::Buy) {
+        sweep(asks_);
+    } else {
+        sweep(bids_);
+    }
+    return fills;
+}
+
 ExecutionResult OrderBook::submitOrder(const Order& order) {
     ExecutionResult result{order};
     if (hasOrder(order.id)) {

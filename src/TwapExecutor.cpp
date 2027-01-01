@@ -1,5 +1,8 @@
 #include "riskbook/TwapExecutor.hpp"
 
+#include "riskbook/RiskExecutionSession.hpp"
+
+#include <utility>
 #include <cmath>
 #include <stdexcept>
 
@@ -14,11 +17,32 @@ ExecutionReport TwapExecutor::execute(
     const ParentOrder& parent,
     double warmupSeconds
 ) const {
+    return run(simulator, parent, warmupSeconds, nullptr).report.value();
+}
+
+RiskExecutionResult TwapExecutor::executeWithRisk(
+    MarketSimulator& simulator, const ParentOrder& parent,
+    double warmupSeconds, const Portfolio& opening,
+    const PreTradeRiskManager& manager
+) const {
+    const RiskInputs inputs{opening, manager};
+    return run(simulator, parent, warmupSeconds, &inputs);
+}
+
+RiskExecutionResult TwapExecutor::run(
+    MarketSimulator& simulator, const ParentOrder& parent,
+    double warmupSeconds, const RiskInputs* risk
+) const {
     if (!std::isfinite(warmupSeconds) ||
         warmupSeconds < 0.0) {
         throw std::invalid_argument(
             "Warm-up duration must be finite and non-negative"
         );
+    }
+
+    if (risk && !parent.isValid()) {
+        return {std::nullopt, risk->manager.evaluateParent(parent, risk->opening),
+                std::nullopt};
     }
 
     const auto schedule =
@@ -63,7 +87,9 @@ ExecutionReport TwapExecutor::execute(
     report.startTime = startTime;
     report.endTime = endTime;
 
-    report.executions.reserve(schedule.size());
+    if (!risk) {
+        report.executions.reserve(schedule.size());
+    }
 
     simulator.advanceTo(startTime);
 
@@ -72,6 +98,16 @@ ExecutionReport TwapExecutor::execute(
 
     report.arrivalAsk =
         simulator.orderBook().bestAsk();
+
+    std::optional<RiskExecutionSession> session;
+    if (risk) {
+        session.emplace(simulator, parent, SubmissionPolicy::FixedSchedule,
+                        risk->opening, risk->manager,
+                        exposureMarkCents(report.arrivalBid, report.arrivalAsk));
+        if (!session->admission().approved()) {
+            return {std::nullopt, session->admission(), std::nullopt};
+        }
+    }
 
     const Quantity initialExternalVolume =
         simulator.stats().tradedVolume;
@@ -82,9 +118,15 @@ ExecutionReport TwapExecutor::execute(
 
         simulator.advanceTo(targetTime);
 
-        report.executions.push_back(
-            simulator.submitStrategyOrder(child)
-        );
+        if (session) {
+            const auto& book = simulator.orderBook();
+            const auto mark = exposureMarkCents(book.bestBid(), book.bestAsk());
+            if (!session->submit(child, mark).approved()) {
+                break;
+            }
+        } else {
+            report.executions.push_back(simulator.submitStrategyOrder(child));
+        }
     }
 
     simulator.advanceTo(endTime);
@@ -107,7 +149,13 @@ ExecutionReport TwapExecutor::execute(
     report.externalTradedVolume =
         finalExternalVolume - initialExternalVolume;
 
-    return report;
+    if (!session) {
+        return {std::move(report), std::nullopt, std::nullopt};
+    }
+    report.executions = session->takeExecutions();
+    const auto terminal = session->portfolio().snapshotFromQuotes(
+        report.terminalBid, report.terminalAsk);
+    return {std::move(report), session->rejection(), terminal};
 }
 
 } // namespace riskbook

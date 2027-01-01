@@ -42,6 +42,10 @@ add_library(riskbook_core STATIC
     src/EquityReplay.cpp
     src/EquityExperiment.cpp
     src/PortfolioRisk.cpp
+    src/PreTradeRiskManager.cpp
+    src/RiskExecutionSession.cpp
+    src/RiskExperiment.cpp
+    src/RiskStudies.cpp
     src/Drawdown.cpp
     src/ExecutionExperiment.cpp
     src/StrategyExperiment.cpp
@@ -85,6 +89,11 @@ riskbook_add_application(
 )
 
 riskbook_add_application(
+    riskbook_risk_export
+    app/export_risk.cpp
+)
+
+riskbook_add_application(
     riskbook_strategy_experiments
     app/run_strategy_experiments.cpp
 )
@@ -113,16 +122,26 @@ if(BUILD_TESTING)
         tests/OrderTests.cpp
         tests/PriceLevelTests.cpp
         tests/OrderBookTests.cpp
+        tests/OrderBookPreviewTests.cpp
+        tests/PreviewReconciliationTests.cpp
         tests/ExecutionResultTests.cpp
         tests/SimulationConfigTests.cpp
         tests/EventGeneratorTests.cpp
         tests/ActiveOrderPoolTests.cpp
         tests/MarketSimulatorTests.cpp
+        tests/RiskSubmissionTests.cpp
+        tests/RiskExecutionSessionTests.cpp
         tests/TwapStrategyTests.cpp
         tests/PovStrategyTests.cpp
         tests/PovExecutorTests.cpp
+        tests/RiskPovTests.cpp
+        tests/RiskExecutionSummaryTests.cpp
+        tests/RiskEndToEndTests.cpp
+        tests/RiskExperimentTests.cpp
+        tests/RiskStudiesTests.cpp
         tests/ParticipationAccountingTests.cpp
         tests/TwapExecutorTests.cpp
+        tests/RiskTwapTests.cpp
         tests/ExecutionMetricsTests.cpp
         tests/PortfolioTests.cpp
         tests/PortfolioLedgerTests.cpp
@@ -131,6 +150,10 @@ if(BUILD_TESTING)
         tests/EquityReplayTests.cpp
         tests/EquityExperimentTests.cpp
         tests/PortfolioRiskTests.cpp
+        tests/RiskLimitsTests.cpp
+        tests/PreTradeRiskManagerTests.cpp
+        tests/RiskInteractionTests.cpp
+        tests/RiskDecisionTests.cpp
         tests/DrawdownTests.cpp
         tests/DrawdownValidationTests.cpp
         tests/ExecutionComparisonTests.cpp

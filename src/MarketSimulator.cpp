@@ -6,6 +6,7 @@
 #include <cmath>
 #include <limits>
 #include <utility>
+#include <span>
 
 namespace riskbook {
 MarketSimulator::MarketSimulator(const SimulationConfig& config)
@@ -223,6 +224,48 @@ StrategyExecution MarketSimulator::submitStrategyOrder(
         currentTime_,
         std::move(result)
     };
+}
+
+RiskSubmission MarketSimulator::submitRiskCheckedChild(
+    const ScheduledOrder& child,
+    const ParentOrder& parent,
+    SequenceNumber attempt,
+    ParentProgress progress,
+    const Portfolio& current,
+    const PreTradeRiskManager& manager,
+    std::optional<Price> markCents
+) {
+    // Invalid requests must produce the evaluator's structured rejection
+    // before previewMarketOrder can throw on an invalid side or quantity.
+    if (!child.isValid()) {
+        return {manager.evaluateChild(parent, child, attempt, progress,
+                                      current, std::nullopt, markCents),
+                std::nullopt};
+    }
+
+    const auto fills = orderBook_.previewMarketOrder(child.side, child.quantity);
+    const auto decision = manager.evaluateChild(
+        parent, child, attempt, progress, current,
+        std::span<const PreviewFill>{fills}, markCents);
+    if (!decision.approved()) {
+        return {decision, std::nullopt};
+    }
+
+    // No event or callback may intervene between preview and matching.
+    auto execution = submitStrategyOrder(child);
+    const auto& trades = execution.result.trades();
+    if (trades.size() != fills.size()) {
+        throw std::logic_error("Strategy execution differs from preview length");
+    }
+    for (std::size_t i = 0; i < trades.size(); ++i) {
+        const auto& trade = trades[i];
+        const auto& fill = fills[i];
+        if (trade.makerOrderId != fill.makerOrderId ||
+            trade.price != fill.priceCents || trade.quantity != fill.quantity) {
+            throw std::logic_error("Strategy execution differs from preview fill");
+        }
+    }
+    return {decision, std::move(execution)};
 }
 
 const OrderBook& MarketSimulator::orderBook() const {

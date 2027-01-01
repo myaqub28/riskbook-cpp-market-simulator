@@ -3,6 +3,7 @@
 #include "riskbook/ExecutionReport.hpp"
 #include "riskbook/MarketSimulator.hpp"
 #include "riskbook/PovStrategy.hpp"
+#include "riskbook/RiskExecutionResult.hpp"
 
 #include <cstddef>
 
@@ -28,7 +29,22 @@ public:
         double warmupSeconds = 0.0
     ) const;
 
+    [[nodiscard]] RiskExecutionResult executeWithRisk(
+        MarketSimulator& simulator, const ParentOrder& parent,
+        double warmupSeconds, const Portfolio& opening,
+        const PreTradeRiskManager& manager
+    ) const;
+
 private:
+    struct RiskInputs {
+        const Portfolio& opening;
+        const PreTradeRiskManager& manager;
+    };
+
+    [[nodiscard]] RiskExecutionResult run(
+        MarketSimulator& simulator, const ParentOrder& parent,
+        double warmupSeconds, const RiskInputs* risk
+    ) const;
     PovStrategy strategy_;
     double durationSeconds_;
     std::size_t observationCount_;

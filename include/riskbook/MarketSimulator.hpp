@@ -4,6 +4,7 @@
 #include "riskbook/EventGenerator.hpp"
 #include "riskbook/MarketEvent.hpp"
 #include "riskbook/OrderBook.hpp"
+#include "riskbook/PreTradeRiskManager.hpp"
 #include "riskbook/SimulationConfig.hpp"
 #include "riskbook/SimulationStats.hpp"
 #include "riskbook/ScheduledOrder.hpp"
@@ -15,6 +16,12 @@
 
 namespace riskbook {
 
+// Rejection has no execution. An approved order may execute zero shares.
+struct RiskSubmission {
+    RiskDecision decision;
+    std::optional<StrategyExecution> execution;
+};
+
 class MarketSimulator {
 public:
     explicit MarketSimulator(const SimulationConfig& config);
@@ -25,6 +32,18 @@ public:
     void advanceTo(double targetTime);
     [[nodiscard]] StrategyExecution submitStrategyOrder(
         const ScheduledOrder& child
+    );
+
+    // Child gate for an already admitted parent. The caller owns scheduling,
+    // the current mark, progress and account updates between submissions.
+    [[nodiscard]] RiskSubmission submitRiskCheckedChild(
+        const ScheduledOrder& child,
+        const ParentOrder& parent,
+        SequenceNumber attempt,
+        ParentProgress progress,
+        const Portfolio& current,
+        const PreTradeRiskManager& manager,
+        std::optional<Price> markCents = std::nullopt
     );
 
     void run(SequenceNumber eventCount);

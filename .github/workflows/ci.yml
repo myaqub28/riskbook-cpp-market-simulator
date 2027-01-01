@@ -256,6 +256,10 @@ jobs:
         shell: bash
         run: bash scripts/check_equity_ci.sh ./build/riskbook_equity_export
 
+      - name: Reproduce pre-trade risk research
+        shell: bash
+        run: bash scripts/check_risk_ci.sh ./build/riskbook_risk_export
+
       - name: Check tracked research artifacts
         run: |
           git diff --exit-code -- data/experiments docs/figures
