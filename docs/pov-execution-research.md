@@ -750,11 +750,18 @@ the mechanisms underlying observed cost differences.
 
 ## 11. Future work
 
-Planned extensions include:
+This section reflects the research directions identified when
+the original POV study was completed.
 
-- Implementation shortfall incorporating unfilled quantities.
-- Opportunity cost measurement against a terminal benchmark.
-- Mark-to-market portfolio accounting.
+Subsequent development added
+[implementation shortfall and opportunity cost measurement](implementation-shortfall.md),
+[mark-to-market portfolio accounting](portfolio-accounting.md),
+[equity and drawdown analysis](equity-drawdown.md), and
+[pre-trade risk management](pre-trade-risk-research.md).
+
+Additional research directions identified in the original study
+included the following areas.
+
 - Execution-level and portfolio-level P&L attribution.
 - Value at Risk and Expected Shortfall.
 - Historical market data calibration.

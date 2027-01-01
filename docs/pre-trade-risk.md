@@ -1,7 +1,13 @@
 # Pre-trade risk controls
 
-Phase 53.7 design proposal for the single-asset simulator. This document
-defines intended behavior. It does not enable controls or change past studies.
+This document records the original engineering design for
+pre-trade risk management in the single-asset simulator.
+
+The controls described here were subsequently implemented and
+evaluated through 14,400 experimental observations.
+
+See the [implementation research and experimental results](pre-trade-risk-research.md)
+for observed behavior, validation methodology and limitations.
 
 ## Where decisions happen
 
